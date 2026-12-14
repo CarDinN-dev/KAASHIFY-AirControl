@@ -21,6 +21,8 @@ Control your Windows desktop with a webcam. Point to move the cursor, pinch to d
 
 Press **Ctrl+Alt+F10** to pause commands and release held input. If another program owns that shortcut, use the fallback shown in the sidebar. **Stop camera** also closes the camera.
 
+**Still seeing the old taskbar icon?** Quit AirControl, download the [refreshed 1.0.4 installer](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.0.4/KAASHIFY-AirControl-Setup.exe), run it over your existing installation and reopen AirControl from Start. Your settings are preserved.
+
 These downloads are unsigned. To verify a file, run `Get-FileHash .\KAASHIFY-AirControl-Setup.exe -Algorithm SHA256` in its folder and compare the result with [SHA256SUMS.txt](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.0.4/SHA256SUMS.txt). Use the ZIP filename for the portable edition.
 
 ## Try the window gestures

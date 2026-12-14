@@ -1,11 +1,8 @@
 # KAASHIFY AirControl · Changelog
 
-## Unreleased
-
-- Windows now uses a dedicated KAASHIFY icon for the Start menu and desktop shortcuts so the taskbar can pick up the new logo after an upgrade.
-
 ## 1.0.4
 
+- **Windows installer refresh, December 14, 2026.** The Start menu and desktop shortcuts now use a dedicated KAASHIFY icon so the taskbar picks up the new logo after an upgrade. The application executable and portable ZIP are unchanged.
 - Open your fist as you lift or flick an open palm up later to restore the last window minimized by AirControl. Normal and maximized windows keep their placement.
 - Keep upward flicks separate from stationary releases, sideways monitor moves, two-hand gestures and stale windows.
 - Introduced the KAASHIFY mark across Windows, the dashboard, overlay, floating keyboard and installer. Added a local legal information viewer and updated the gesture guide.
