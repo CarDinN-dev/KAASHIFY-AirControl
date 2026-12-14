@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.task binary
+third-party/** -text
+LICENSE -text

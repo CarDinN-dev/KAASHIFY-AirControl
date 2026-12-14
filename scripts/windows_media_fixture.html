@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>AirControl Media Fixture</title>
+<style>
+body{font:20px system-ui;background:#151925;color:#eef2fc;margin:48px}
+audio{display:block;margin:20px 0}
+</style>
+<h1>AirControl media control test</h1>
+<p id="status">Loading local test audio</p>
+<audio id="sound" controls loop></audio>
+<script>
+const audio = document.getElementById("sound");
+const status = document.getElementById("status");
+let track = 1;
+audio.volume = .1;
+
+function log(event) {
+  status.textContent = `Track ${track} · ${audio.paused ? "Paused" : "Playing"}`;
+  fetch("/events", {method: "POST", body: JSON.stringify({event, track, paused: audio.paused})});
+}
+
+function startTrack() {
+  navigator.mediaSession.metadata = new MediaMetadata({title: `AirControl test track ${track}`});
+  audio.src = `track${track}.wav`;
+  audio.play().catch(error => log(error.message));
+}
+
+audio.addEventListener("playing", () => {
+  navigator.mediaSession.playbackState = "playing";
+  log("playing");
+});
+audio.addEventListener("pause", () => {
+  navigator.mediaSession.playbackState = "paused";
+  log("paused");
+});
+navigator.mediaSession.setActionHandler("play", () => { log("play"); audio.play(); });
+navigator.mediaSession.setActionHandler("pause", () => { audio.pause(); log("pause"); });
+navigator.mediaSession.setActionHandler("nexttrack", () => { track = 2; startTrack(); log("nexttrack"); });
+navigator.mediaSession.setActionHandler("previoustrack", () => { track = 1; startTrack(); log("previoustrack"); });
+startTrack();
+</script>

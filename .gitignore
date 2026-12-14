@@ -1,0 +1,15 @@
+/.venv/
+/build/
+/dist/
+/release/
+graphify-out/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.sqlite3
+*.sqlite3-*
+/.env
+/.env.*
+/docs/REPOSITORY_RESEARCH.md
+/docs/benchmark-*.json
+/docs/native-input-validation.json

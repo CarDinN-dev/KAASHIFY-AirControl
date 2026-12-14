@@ -1,0 +1,32 @@
+# KAASHIFY AirControl · Changelog
+
+## 1.0.4
+
+- Open your fist as you lift or flick an open palm up later to restore the last window minimized by AirControl. Normal and maximized windows keep their placement.
+- Keep upward flicks separate from stationary releases, sideways monitor moves, two-hand gestures and stale windows.
+- Introduced the KAASHIFY mark across Windows, the dashboard, overlay, floating keyboard and installer. Added a local legal information viewer and updated the gesture guide.
+
+## 1.0.3
+
+- Added Window gestures to the Desktop dashboard. A steady dominant fist minimizes the active window once. A quick open-palm flick moves it left or right between displays.
+- Removed fist pause in every mode. The emergency shortcut and Pause commands button remain available.
+- Fixed Minimize window for maximized apps, including existing bindings and macros.
+
+## 1.0.2
+
+- Ended PowerPoint slide shows with one AirControl gesture even while the laser pointer is active.
+
+## 1.0.1
+
+- Corrected dominant-hand recognition by running inference before mirroring the preview.
+- Added feedback when gestures are armed or waiting for the selected hand.
+- Corrected startup when Windows cannot register an emergency shortcut.
+- Kept natural pointing separate from a resting thumb, and a thumbs-up separate from the pause fist.
+- Spaced the native clicks so Windows delivers a double-click event.
+
+## 1.0.0
+
+- Added local hand tracking, Windows pointer and command control, configurable modes, foreground profiles and emergency stop.
+- Added gesture training, validated import and export, macro editing and an English virtual keyboard.
+- Added camera calibration, tracking and performance views, an optional overlay and dark and light themes.
+- Added Windows packaging, reproducible dependency locks, tests and publication-free CI.
