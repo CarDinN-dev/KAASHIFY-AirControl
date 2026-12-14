@@ -1,4 +1,4 @@
-# KAASHIFY AirControl 1.0.4 · Gesture guide
+# KAASHIFY AirControl 1.1.0 · Gesture guide
 
 **Your hands. Your command.**  
 Designed and developed by KAASHIFY · © 2026 KAASHIFY
@@ -19,26 +19,26 @@ Designed and developed by KAASHIFY · © 2026 KAASHIFY
 
 Press **Ctrl+Alt+F10** anywhere on the ordinary Windows desktop or select **Pause commands**. If another app owns the shortcut, AirControl displays the registered fallback in the sidebar. Hand movements never pause gesture controls. Choose **Stop camera** to close the camera. Returning to Active is an explicit action after each pause.
 
-## Minimize, restore and move windows
+## Grab, throw and restore windows
 
 In **Desktop** mode, turn on **Dashboard → Quick controls → Window gestures**. The setting is saved on this PC. Start the camera, activate commands and show your dominant open hand until the status reads **Gestures armed**. Focus the app you want to control.
 
 | Goal | Dominant hand | What to expect |
 | --- | --- | --- |
-| Minimize | Close your fist and hold it steady for about a third of a second. | The active window minimizes once. A held fist cannot minimize another window. |
-| Restore immediately | Open your fist while raising your hand in one quick motion. | The same window returns on its previous display, with its size or maximized state preserved. |
-| Restore later | Hold your palm open, then flick straight up. | AirControl restores the last window it minimized in this session. Opening your hand in place leaves it minimized. |
-| Move left or right | Quickly sweep your open palm toward the destination display. | The active window moves one display in that direction. It stays put at the outside edge. |
+| Grab | Hold a steady fist for about a third of a second. | The active window shrinks and remains usable. Opening your hand in place leaves it small. |
+| Throw left or right | Open your fist as you throw sideways, or flick your open palm later. | The grabbed window maximizes on the next display in that direction. |
+| Restore | Open as you lift your hand or flick an open palm upward later. | The grabbed window returns to its original size or maximized state on its current display. |
+| Move without grabbing | Quickly sweep your open palm toward the destination display. | The active window moves one display over and keeps its window state. |
 
-**Try it with a spare window.** Focus that window, make a fist, and wait for it to minimize. Open your hand without moving it. When you are ready, flick straight up by about one fifth of the camera preview in a quarter of a second. Try a second minimize, this time opening and lifting together. Keep your whole hand in view.
+**Try it with a spare window.** Focus a resizable app and make a fist. Once the window shrinks, open your hand and flick upward to bring it back. Grab it again and throw sideways to your other monitor. If there is no monitor in that direction, the window stays where it is and you can try again.
 
-For a sideways flick, travel about one sixth of the preview in a quarter of a second. Pause half a second between flicks. Keep your other hand out of view so two-hand shortcuts stay separate. Check **Live Tracking** if the status is waiting for your dominant hand.
+Move about one fifth of the preview in a quarter of a second. Pause half a second between flicks. Keep your other hand out of view so two-hand shortcuts stay separate. Check **Live Tracking** if the status is waiting for your dominant hand.
 
-Only the most recent AirControl minimize is remembered. A new clench can minimize a different window, replacing the target. Use the taskbar to reopen earlier windows, windows minimized manually, or windows from a previous AirControl session. A closed window cannot be reopened by this gesture.
+AirControl remembers one grabbed window at a time, even if focus changes. A new grab replaces the previous one. The small window uses up to about 35% of the usable width and height, subject to the app's minimum size. Fixed-size windows and tool palettes are skipped. A successful throw or restore ends the grab. The **Minimize window** action remains available for macros.
 
 ## Point, click and scroll
 
-- Extend the dominant index finger to move. Briefly pinch thumb and index finger to left-click. Hold the pinch until a drag starts, move the hand, and open the pinch to drop. Drag from a window edge to resize or across text to select it.
+- Extend the dominant index finger to move. AirControl smooths pointing and dragging between camera frames. Tracking loss immediately stops motion and releases a drag. Briefly pinch thumb and index finger to left-click. Hold the pinch until a drag starts, move the hand, and open the pinch to drop. Drag from a window edge to resize or across text to select it.
 - Relax your pointing finger, then pinch thumb and middle, ring or pinky fingers for right, middle or double-click. Move an index-and-middle V vertically or horizontally to scroll.
 - Hold an open off-hand palm while pointing to reduce pointer gain. **Settings** also has persistent precision mode and separate acceleration and scrolling controls.
 - In **Camera Calibration**, choose a camera, resolution, rate and destination display. Start the four-second sweep and move your index fingertip across a comfortable rectangle. The app fits the pointer range from the recorded motion. Change camera settings with the camera stopped or restart capture after saving.

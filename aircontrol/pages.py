@@ -131,7 +131,7 @@ class Page(QWidget):
                                button("Open virtual keyboard", self.app.toggle_keyboard)))
         self.window_controls = QWidget()
         flick = self.setting_widget("window_gestures", "Window gestures")
-        tip = label("Make a fist to minimize. Open as you lift or flick up to restore. Flick left or right to change displays.", "Muted", True)
+        tip = label("Hold a fist to shrink the window. Throw left or right to maximize on the next display. Flick up to restore.", "Muted", True)
         controls_row = row(flick, tip, stretch=False)
         controls_row.setStretch(1, 1)
         controls_row.setSpacing(20)
@@ -163,9 +163,10 @@ class Page(QWidget):
             ("Thumb + index", "Tap for left-click. Hold to drag, then open the pinch to release."),
             ("Thumb + middle / ring / pinky", "Right-click / middle-click / double-click."),
             ("Index + middle extended", "Move your hand vertically or horizontally to scroll."),
-            ("Dominant fist", "Turn on Window gestures on the Desktop dashboard. Close your fist briefly to minimize the active window once."),
-            ("Restore window", "Open your fist as you lift your hand, or flick an open palm upward later. Only the last window minimized by AirControl can return."),
-            ("Dominant palm flick", "With Window gestures on, flick one open palm left or right to move the active window. It stays put at the outer edge."),
+            ("Grab window", "Enable Window gestures on the Desktop dashboard. Hold a fist for a third of a second to shrink the active window. Open in place to leave it small."),
+            ("Throw window", "Open as you throw left or right, or flick an open palm later. The grabbed window maximizes on the next display. At the outer edge it stays put."),
+            ("Restore window", "Open as you lift or flick up later to restore the grabbed window on its current display."),
+            ("Move window", "Without a grab, flick an open palm left or right to move the active window one display over."),
             ("Off-hand palm", "Hold while pointing for precision. Swipe for profile shortcuts."),
             ("Both palms", "Spread or close to zoom. Move both sideways or up to snap or maximize in Desktop mode."),
         )

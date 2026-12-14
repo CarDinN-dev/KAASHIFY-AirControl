@@ -1,10 +1,23 @@
-# KAASHIFY AirControl 1.0.4 · Package verification
+# KAASHIFY AirControl 1.1.0 · Package verification
 
 Windows 11 x64 · December 14, 2026
 
-[Download v1.0.4](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/tag/v1.0.4) · [Feature verification](FEATURE_TEST_REPORT.md) · [Gesture guide](../USER_GUIDE.md)
+[Download v1.1.0](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/tag/v1.1.0) · [Feature verification](FEATURE_TEST_REPORT.md) · [Gesture guide](../USER_GUIDE.md)
 
-## Verified files
+## Verify the current release
+
+Download the [checksum file](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/SHA256SUMS.txt) alongside the installer or portable ZIP. From the download folder, compare the hash for the file you chose with its entry in the checksum file.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\KAASHIFY-AirControl-Setup.exe
+Get-FileHash -Algorithm SHA256 .\KAASHIFY-AirControl-Portable.zip
+```
+
+Both downloads are unsigned. Quit AirControl before upgrading. To launch it from the desktop, select **Create a desktop shortcut** during setup. Check **About** for version 1.1.0 after launching. The camera starts off.
+
+For local package checks, see [Development](../DEVELOPMENT.md). The portable verification command checks both downloads, extracts the archive and starts the packaged application with isolated settings.
+
+## Earlier 1.0.4 files
 
 The refreshed installer uses the [updated Windows shortcut definition](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/cda88444367a5aa6d15c391355af618aa19f439a/packaging/AirControl.iss) with the original v1.0.4 executable. The portable ZIP is unchanged. If you downloaded the original installer, get a fresh copy of both the installer and the checksum file.
 
@@ -16,7 +29,7 @@ The refreshed installer uses the [updated Windows shortcut definition](https://g
 
 Both releases include the code license, third-party terms, model, guide and software inventory. The executable and installer are unsigned. KAASHIFY appears as the company in their file properties and as the publisher in Installed Apps. Windows may still show an unknown publisher when launching an unsigned download.
 
-## Verification performed
+## Earlier 1.0.4 verification
 
 - **Automated checks** passed for all 165 cases. The [feature report](FEATURE_TEST_REPORT.md) distinguishes real Windows targets from simulated inputs.
 - **Integrity** passed for both entries in the [checksum file](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.0.4/SHA256SUMS.txt). All 1,201 ZIP paths, CRCs and file hashes matched the build. The model digest matched the pinned asset. All 1,201 files also matched after installation.

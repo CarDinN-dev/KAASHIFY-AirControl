@@ -115,7 +115,7 @@ def window_pose(engine, t, label="Palm", center=(.5, .45), other=None):
                          {**DEFAULTS, "window_gestures": True}, (.5, .5))
 
 
-def test_minimize_once_per_clench_even_with_a_bad_frame():
+def test_grab_once_per_clench_even_with_a_bad_frame():
     engine = GestureEngine()
     arm(engine)
     events = []
@@ -123,7 +123,7 @@ def test_minimize_once_per_clench_even_with_a_bad_frame():
         label = "Neutral" if frame == 17 else "Palm" if 42 <= frame < 50 else "Fist"
         events.extend(window_pose(engine, 1.2 + frame / 30, label))
         expected = 0 if frame < 9 else 1 if frame < 59 else 2
-        assert events == [Intent("window", "Minimize window")] * expected
+        assert events == [Intent("window", "Grab window")] * expected
     assert engine.armed
 
 
@@ -137,7 +137,7 @@ def test_fist_requires_arming_and_releases_drag_first():
     assert engine.dragging
     assert window_pose(engine, 1.8, "Fist") == [Intent("release")]
     assert not window_pose(engine, 2.0, "Fist")
-    assert window_pose(engine, 2.1, "Fist") == [Intent("window", "Minimize window")]
+    assert window_pose(engine, 2.1, "Fist") == [Intent("window", "Grab window")]
 
 
 @pytest.mark.parametrize("delay", [0, 1.2])
@@ -151,7 +151,21 @@ def test_open_and_lift_or_flick_up_later_restores_once(delay):
         events.extend(window_pose(engine, 1.65 + i / 30, center=(.5, .65)))
     for i, y in enumerate([.58, .50, .41, .35, .46, .56, .44, .38]):
         events.extend(window_pose(engine, 1.65 + delay + i / 30, center=(.5, y)))
-    assert events == [Intent("window", "Minimize window"), Intent("window", "Restore window")]
+    assert events == [Intent("window", "Grab window"), Intent("window", "Restore window")]
+
+
+@pytest.mark.parametrize("direction,sign", [("left", -1), ("right", 1)])
+@pytest.mark.parametrize("later", [True, False])
+def test_throw_while_opening_or_later_without_bounce(direction, sign, later):
+    engine = GestureEngine()
+    arm(engine)
+    events = []
+    frames = [("Fist", 0)] * 14
+    frames += [("Palm", 0)] * 20 if later else [("Fist", .05), ("Fist", .09)]
+    frames += [("Palm", x) for x in (.12, .16, .18, .1, 0, 0)]
+    for i, (pose, offset) in enumerate(frames):
+        events.extend(window_pose(engine, 1.2 + i / 30, pose, (.5 + offset * sign, .5)))
+    assert events == [Intent("window", "Grab window"), Intent("window", f"Move window {direction}")]
 
 
 @pytest.mark.parametrize("path", [

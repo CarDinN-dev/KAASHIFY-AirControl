@@ -1,5 +1,11 @@
 # KAASHIFY AirControl · Changelog
 
+## 1.1.0
+
+- Hold a fist to shrink the active window and keep it usable. Throw sideways to maximize it on the next display, or flick up to restore it on the current display.
+- Smooth pointing and dragging between camera frames. A single brief neutral reading no longer restarts pointing confirmation.
+- Keep existing profiles, explicit minimize actions and standalone monitor gestures.
+
 ## 1.0.4
 
 - **Windows installer refresh, December 14, 2026.** The Start menu and desktop shortcuts now use a dedicated KAASHIFY icon so the taskbar picks up the new logo after an upgrade. The application executable and portable ZIP are unchanged.

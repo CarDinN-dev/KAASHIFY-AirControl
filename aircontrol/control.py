@@ -136,6 +136,15 @@ class Commands:
             self.record(value if kind in {"click", "hold"} else {"move": "Pointer", "scroll": "Scroll"}[kind], stamp)
 
 
+@dataclass
+class PointerMotion:
+    current: tuple
+    target: tuple
+    stamp: float
+    rendered: float
+    remaining: float = 0.
+
+
 class Controller:
     def __init__(self, windows):
         self.state = State.DISABLED
@@ -144,6 +153,7 @@ class Controller:
         self.recognition = Recognition()
         self.profile_name = ""
         self.last_stamp = 0.0
+        self.motion = None
         self.notice = ""
         self.recognized = None
 
@@ -156,7 +166,31 @@ class Controller:
         self.gesture.reset(keep_flick)
         self.recognition.reset()
         self.last_stamp = 0.0
+        self.motion = None
         self.recognized = None
+
+    def _move_pointer(self, now, target=None):
+        # Render one bounded segment over the camera interval. Never extrapolate.
+        motion = self.motion
+        if motion is None:
+            if target is None:
+                return
+            self.motion = motion = PointerMotion(target, target, self.last_stamp, now)
+        else:
+            dt = now - motion.rendered
+            motion.rendered = now
+            if target is not None:
+                motion.remaining = min(1 / 15, self.last_stamp - motion.stamp)
+                motion.target, motion.stamp = target, self.last_stamp
+            if motion.current == motion.target or dt <= 0:
+                return
+            if dt >= motion.remaining:
+                motion.current = motion.target
+            else:
+                motion.current = tuple(a + (b - a) * dt / motion.remaining
+                                       for a, b in zip(motion.current, motion.target))
+                motion.remaining -= dt
+        self.commands.output.move(motion.current)
 
     def select_hands(self, snapshot, settings):
         sides = {}
@@ -187,11 +221,13 @@ class Controller:
         try:
             if self.commands.pending or self.commands.steps:
                 # Require a fresh neutral pose after confirmation or a macro ends.
+                self.motion = None
                 self.gesture.reset()
                 self.recognition.reset()
                 self.commands.step(now, snapshot.timestamp)
                 return
             if self.last_stamp == snapshot.timestamp:
+                self._move_pointer(now)
                 return
             self.last_stamp = snapshot.timestamp
             pointer_enabled = profile["mode"] != "Gaming" or settings["gaming_pointer"]
@@ -206,13 +242,21 @@ class Controller:
             if profile["mode"] == "Accessibility":
                 intents = [intent for intent in intents if intent.kind in {"move", "release"}
                            or (intent.kind in {"hold", "click"} and intent.value == "left")]
+            if not intents and self.gesture.last_point is not None:
+                self._move_pointer(now)
+            elif not any(intent.kind == "move" for intent in intents):
+                self.motion = None
             for intent in intents:
                 if intent.kind == "window":
                     self.recognition.reset()
                     self.commands.action(intent.value, snapshot.timestamp)
                     self.recognized = (self.commands.last, None, now + 1.1)
                     return
-                if intent.kind == "shortcut" and profile["enabled"]:
+                if intent.kind == "move":
+                    self._move_pointer(now, intent.value)
+                    self.commands.record("Pointer", snapshot.timestamp)
+                elif intent.kind == "shortcut" and profile["enabled"]:
+                    self.motion = None
                     self.recognized = (intent.value, None, now + 1.1)
                     self.commands.request(intent.value, profile, now)
                 elif intent.kind != "shortcut":
@@ -223,6 +267,7 @@ class Controller:
                     and not self.commands.steps and profile["enabled"]):
                 match = self.recognition.update(other or lead, snapshot.timestamp, profile["models"])
                 if match:
+                    self.motion = None
                     self.recognized = (match[0], match[1], now + 1.1)
                     self.commands.request(f"Custom: {match[0]}", profile, now)
             self.commands.step(now, snapshot.timestamp)

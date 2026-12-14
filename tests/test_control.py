@@ -5,7 +5,7 @@ import pytest
 
 from aircontrol.control import Commands, Controller, State
 from aircontrol.profiles import DEFAULTS, default_profile, validate_profile
-from aircontrol.windows import Input, Windows, keycodes, normalized_axis
+from aircontrol.windows import Input, Placement, Windows, keycodes, normalized_axis, w
 from test_gestures import Pose
 
 
@@ -57,6 +57,100 @@ class Output:
 
 def snapshot(stamp, pose="Point", confidence=.98):
     return SimpleNamespace(timestamp=stamp, hands=(Pose(pose, confidence=confidence),))
+
+
+@pytest.mark.parametrize("fps", [15, 30, 60])
+@pytest.mark.parametrize("speed", [.04, .28])
+@pytest.mark.parametrize("drag", [False, True])
+def test_smooth_motion_at_camera_rates(fps, speed, drag):
+    output = Output()
+    controller = Controller(output)
+    controller.state_to(State.ACTIVE)
+    profile = default_profile("Desktop")
+    moves = []
+    for tick in range(126):
+        now = tick * .016
+        stamp = int(now * fps) / fps
+        frame = snapshot(1 + stamp, "Pinch index" if drag and stamp >= .3 else "Point")
+        frame.hands[0].points = ((.22 + stamp * speed, .5, 0),) * 21
+        previous = len(output.events)
+        controller.tick(frame, DEFAULTS, profile, 1 + now)
+        if now > 1:
+            moves.extend(value[0] for kind, value in output.events[previous:] if kind == "move")
+    assert len(moves) >= 60
+    assert all(0 < b - a < speed * .04 for a, b in zip(moves, moves[1:]))
+    assert moves[-1] <= (.22 + 2 * speed - .16) / .68
+    assert output.events.count(("hold", "left")) == int(drag)
+    assert not any(event[0] == "click" for event in output.events)
+
+
+@pytest.mark.parametrize("fps", [15, 30, 60])
+def test_filtered_jitter_and_single_click_at_camera_rates(fps):
+    output = Output()
+    controller = Controller(output)
+    controller.state_to(State.ACTIVE)
+    profile = default_profile("Desktop")
+    samples = []
+    for tick in range(125):
+        now = tick * .016
+        index = int(now * fps)
+        stamp = index / fps
+        frame = snapshot(1 + stamp, "Pinch index" if 1.4 <= stamp < 1.68 else "Point")
+        frame.hands[0].points = ((.5 + .004 * (-1) ** index, .5, 0),) * 21
+        before = len(output.events)
+        controller.tick(frame, DEFAULTS, profile, 1 + now)
+        if .8 < now < 1.4:
+            samples.extend(event[1][0] for event in output.events[before:] if event[0] == "move")
+    assert max(samples) - min(samples) < .004
+    assert output.events.count(("click", "left")) == 1
+    assert ("hold", "left") not in output.events
+
+
+@pytest.mark.parametrize("fps", [15, 30, 60])
+def test_one_neutral_frame_keeps_pointer_continuity(fps):
+    output = Output()
+    controller = Controller(output)
+    controller.state_to(State.ACTIVE)
+    profile = default_profile("Desktop")
+    for tick in range(95):
+        t = tick * .016
+        index = int(t * fps)
+        frame = snapshot(1 + index / fps, "Neutral" if index == fps else "Point")
+        frame.hands[0].points = ((.3 + .2 * index / fps, .5, 0),) * 21
+        controller.tick(frame, DEFAULTS, profile, 1 + t)
+        if index == fps + 1:
+            assert controller.gesture.last_point == frame.timestamp
+    moves = [event[1][0] for event in output.events if event[0] == "move"]
+    assert max(b - a for a, b in zip(moves, moves[1:])) < .015
+
+
+@pytest.mark.parametrize("stop", ["lost", "paused", "stale", "pinch", "macro"])
+def test_stop_cancels_interpolation(stop):
+    output = Output()
+    controller = Controller(output)
+    controller.state_to(State.ACTIVE)
+    profile = default_profile("Desktop")
+    for i in range(11):
+        stamp = 1 + i / 30
+        frame = snapshot(stamp)
+        frame.hands[0].points = ((.3 + i * .02, .5, 0),) * 21
+        controller.tick(frame, DEFAULTS, profile, stamp)
+        if i < 10:
+            controller.tick(frame, DEFAULTS, profile, stamp + .016)
+    assert controller.motion.current != controller.motion.target
+    if stop == "paused":
+        controller.state_to(State.STANDBY)
+    if stop == "macro":
+        controller.commands.steps = ({"kind": "Shortcut"},)
+        controller.commands.due = stamp + 1
+    if stop == "lost":
+        frame = None
+    if stop == "pinch":
+        frame = snapshot(stamp + .032, "Pinch index")
+    output.events.clear()
+    controller.tick(frame, DEFAULTS, profile, stamp + (.31 if stop == "stale" else .032))
+    assert controller.motion is None
+    assert not any(event[0] == "move" for event in output.events)
 
 
 @pytest.mark.parametrize("loss", ["missing", "stale", "low confidence", "emergency", "disabled"])
@@ -219,13 +313,14 @@ def test_window_gestures_follow_active_profile_and_dominant_hand(mode, enabled, 
         controller.tick(SimpleNamespace(timestamp=time, hands=(hand,)), settings, profile, time)
     assert controller.state == State.ACTIVE
     events = [event for event in output.events if event != "release"]
-    expected = [("action", "Move window right"), ("action", "Minimize window")]
+    expected = [("action", "Move window right"), ("action", "Grab window")]
     assert events == (expected if active else [])
 
 
 @pytest.fixture
 def desktop():
     output = Windows.__new__(Windows)
+    output.grabbed = None
     output.last_minimized = None
     output._window_owner = lambda handle: (42, 1234)
     output.is_window = output.is_minimized = lambda handle: True
@@ -240,6 +335,69 @@ def desktop():
     output.shortcut = output.events.append
     output.show_window = lambda handle, command: output.events.append((handle, command)) or True
     return output
+
+
+@pytest.fixture
+def resizable(desktop):
+    desktop.style = lambda handle, field: 0x50000 if field == -16 else 0
+    desktop._workspace = lambda monitor: {1: (0, 0, 1920, 1000), 2: (-1280, 50, 1280, 980)}[monitor]
+    desktop.placement = Placement(length=c.sizeof(Placement), show=1, normal=w.RECT(50, 100, 1150, 800))
+
+    def read(handle, ptr):
+        c.memmove(ptr, c.byref(desktop.placement), c.sizeof(Placement))
+        return True
+
+    def write(handle, ptr):
+        c.memmove(c.byref(desktop.placement), ptr, c.sizeof(Placement))
+        desktop.events.append((handle, desktop.placement.show))
+        return True
+
+    desktop.get_placement, desktop.set_placement = read, write
+    return desktop
+
+
+def test_grab_preserves_original_on_edge_and_throws_same_app_after_focus_change(resizable):
+    assert resizable.action("Grab window")
+    rect = resizable.placement.normal
+    assert (rect.right - rect.left, rect.bottom - rect.top) == (672, 350)
+    assert not resizable.action("Grab window")
+    resizable.foreground = lambda: 555
+    assert not resizable.action("Move window right")
+    assert resizable.action("Move window left")
+    assert resizable.events == [(123, 1), (123, 3), ("focus", 123)]
+    assert -1280 <= rect.left < rect.right <= 0
+    assert resizable.grabbed is None
+
+
+def test_grab_restore_on_current_monitor_and_retry_failed_placement(resizable):
+    resizable.placement.show = 3
+    assert resizable.action("Grab window")
+    resizable.monitor_from_window = lambda handle, flags: 2
+    write = resizable.set_placement
+    resizable.set_placement = lambda *args: False
+    assert not resizable.action("Restore window")
+    resizable.set_placement = write
+    assert resizable.action("Restore window")
+    rect = resizable.placement.normal
+    assert rect.right <= 0 and rect.right - rect.left == 1100 and resizable.placement.show == 3
+    assert resizable.grabbed is None
+
+
+@pytest.mark.parametrize("invalid", ["fixed", "tool", "closed", "reassigned", "minimized", "maximized"])
+def test_grab_skips_unsupported_and_stale_targets(resizable, invalid):
+    if invalid in ("fixed", "tool"):
+        resizable.style = lambda handle, field: 0 if invalid == "fixed" else 0x50080
+        assert not resizable.action("Grab window")
+    else:
+        assert resizable.action("Grab window")
+        resizable.events.clear()
+        resizable.is_window = lambda handle: invalid != "closed"
+        if invalid == "reassigned":
+            resizable._window_owner = lambda handle: (55, 1234)
+        if invalid in ("minimized", "maximized"):
+            resizable.placement.show = 2 if invalid == "minimized" else 3
+        assert not resizable.action("Move window left")
+    assert not resizable.events and resizable.grabbed is None
 
 
 def test_minimize_uses_native_command_and_move_cannot_wrap(desktop):

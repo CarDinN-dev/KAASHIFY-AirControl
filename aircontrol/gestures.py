@@ -117,7 +117,7 @@ class OneEuro:
             alpha = 1 - exp(-2 * pi * dt)
             raw_velocity = tuple((a - b) / dt for a, b in zip(target, self.raw))
             self.velocity = tuple(a + alpha * (b - a) for a, b in zip(self.velocity, raw_velocity))
-            cutoff = 1.6 + 4.0 * sqrt(sum(v * v for v in self.velocity))
+            cutoff = 1.15 + 6.5 * sqrt(sum(v * v for v in self.velocity))
             blend = 1 - exp(-2 * pi * dt * cutoff)
             self.position = tuple(a + blend * (b - a) for a, b in zip(self.position, target))
         self.last, self.raw = now, target
@@ -155,7 +155,7 @@ class GestureEngine:
         self.primary, self.secondary = PoseTimer(), PoseTimer()
         self.dragging = self.armed = False
         self.fist_latched = False
-        self.lift_origin = None
+        self.last_point = None
         if not keep_flick:
             self.palm_trail = deque()
             self.last_palm = self.flick_until = 0.0
@@ -190,23 +190,25 @@ class GestureEngine:
         if pose in {"Palm", "Point", "Neutral"} and self.primary.ready(now, .12):
             self.fist_latched = False
         trail = self.palm_trail
+        while trail and now - trail[0][2] > .28:
+            trail.popleft()
         if pose == "Fist":
-            trail.clear()
-            self.lift_origin = (*lead.center, now) if other is None else None
-            if not self.fist_latched and self.primary.ready(now, max(.28, delay)):
+            if not self.fist_latched or other is not None:
+                trail.clear()
+            grab = not self.fist_latched and self.primary.ready(now, max(.28, delay))
+            if grab:
                 self.fist_latched = True
-                return Intent("window", "Minimize window")
-            return None
+            # Keep the start of a throw even if the fingers open near its end.
+            if self.fist_latched and other is None:
+                trail.append((*lead.center, now))
+            return Intent("window", "Grab window") if grab else None
         if other is not None or self.pair_origin or now < max(self.cooldown, self.flick_until):
             trail.clear()
-            self.lift_origin = None
             return None
 
         # Motion blur can change the finger pose for a few frames during a flick.
-        while trail and now - trail[0][2] > .28:
-            trail.popleft()
-        if self.lift_origin and (now - self.lift_origin[2] > .28 or pose not in {"Palm", "Neutral"}):
-            self.lift_origin = None
+        if self.fist_latched and pose == "Neutral":
+            return None
         if pose != "Palm" and (not trail or now - self.last_palm > min(.12, delay)):
             trail.clear()
             return None
@@ -216,15 +218,17 @@ class GestureEngine:
         if len(trail) > 1 and any(abs(v - trail[-1][axis]) > FLICK_DISTANCE and
                                   abs(v - trail[-2][axis]) < .035 for axis, v in enumerate((x, y))):
             trail.pop()
-        # Include the last closed-hand position only for an upward opening motion.
+        if self.fist_latched and (pose != "Palm" or self.primary.frames < 2):
+            if pose == "Palm":
+                trail.append((x, y, now))
+            return None
         if pose == "Palm" and self.primary.frames >= 2:
-            for ox, oy, start in ([self.lift_origin] if self.lift_origin else []) + list(trail):
+            for ox, oy, start in trail:
                 rise = oy - y
                 if rise < .13 or rise < 1.45 * abs(x - ox):
                     continue
                 if any(stamp > start and .15 < (oy - py) / rise < .85 for _, py, stamp in trail):
                     trail.clear()
-                    self.lift_origin = None
                     self.flick_until = now + .5
                     return Intent("window", "Restore window")
         for ox, oy, start in trail:
@@ -236,7 +240,6 @@ class GestureEngine:
             if not any(stamp > start and .15 < (px - ox) / dx < 1.15 for px, _, stamp in trail):
                 continue
             trail.clear()
-            self.lift_origin = None
             self.flick_until = now + .5
             return Intent("window", f"Move window {direction}")
         trail.append((x, y, now))
@@ -322,7 +325,11 @@ class GestureEngine:
                 output.append(Intent("click", "left"))
             self.dragging, self.pinch_started = False, None
 
-        if pose not in {"Point", "Pinch index"}:
+        # A momentary neutral reading should not restart pointing confirmation.
+        continuing = self.last_point is not None and now - self.last_point <= .15
+        if pose != "Point" and not (pose == "Neutral" and previous == "Point" and continuing):
+            self.last_point = None
+        if pose not in {"Point", "Pinch index"} and self.last_point is None:
             self.filter.reset()
             self.mouse_origin = None
         if pose != "Peace":
@@ -333,7 +340,8 @@ class GestureEngine:
                 return [*output, window]
             if pose.startswith("Pinch") and self.primary.since < self.flick_until:
                 return output
-        if pointer and pose == "Point" and ready:
+        if pointer and pose == "Point" and (ready or continuing):
+            self.last_point = now
             precision = settings["precision"] or (other and other.pose() == "Palm")
             output.append(self._move(lead.points[8][:2], now, settings, position, precision))
         if pointer and pose == "Pinch index" and ready:

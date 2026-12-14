@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 300" role="img" aria-labelledby="title desc">
   <title id="title">KAASHIFY AirControl window gestures</title>
-  <desc id="desc">A fist minimizes the active window. Opening while lifting or flicking up restores it. An open palm flicked sideways moves it to the next monitor.</desc>
+  <desc id="desc">A fist shrinks the active window. Opening while lifting or flicking up restores it. Throwing sideways maximizes the grabbed window on the next monitor.</desc>
   <defs>
     <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="#356eff"/><stop offset="1" stop-color="#00dceb"/>
@@ -28,21 +28,21 @@
   <style>
     text {fill:#eff5ff;font-family:'Segoe UI',sans-serif;font-size:20px;font-weight:600;text-anchor:middle}
     .caption {fill:#aec0de;font-weight:400;font-size:15px}
-    .shrink {transform-origin:44px 65px;animation:shrink 4s infinite}
-    .expand {transform-origin:44px 65px;animation:expand 4s infinite}
+    .shrink {transform-origin:44px 26px;animation:shrink 4s infinite}
+    .expand {transform-origin:44px 26px;animation:expand 4s infinite}
     .lift {animation:lift 4s infinite}
-    .shift {animation:shift 4s infinite}
+    .shift {transform-origin:44px 26px;animation:shift 4s infinite}
     .swipe {animation:swipe 4s infinite}
-    @keyframes shrink {0%,24%,93%,100%{transform:scale(1)}40%,78%{transform:scale(.12,.08)}}
-    @keyframes expand {0%,24%,93%,100%{transform:scale(.12,.08)}40%,78%{transform:scale(1)}}
+    @keyframes shrink {0%,24%,93%,100%{transform:scale(1)}40%,78%{transform:scale(.52,.45)}}
+    @keyframes expand {0%,24%,93%,100%{transform:scale(.52,.45)}40%,78%{transform:scale(1)}}
     @keyframes lift {0%,18%,90%,100%{transform:translateY(10px)}38%,72%{transform:translateY(-8px)}}
-    @keyframes shift {0%,20%,92%,100%{transform:translateX(0)}41%,69%{transform:translateX(150px)}}
+    @keyframes shift {0%,20%,92%,100%{transform:translateX(0) scale(.52,.45)}41%,69%{transform:translateX(150px) scale(1.42,1.22)}}
     @keyframes swipe {0%,17%,88%,100%{transform:translateX(-26px)}37%,65%{transform:translateX(26px)}}
     @media (prefers-reduced-motion: reduce) {g {animation:none!important}}
   </style>
   <rect width="1080" height="300" rx="20" fill="#141c2d"/>
   <path d="M360 25v250M720 25v250" stroke="#344260"/>
-  <text x="180" y="37">Minimize</text><text x="540" y="37">Restore</text><text x="900" y="37">Move between displays</text>
+  <text x="180" y="37">Grab</text><text x="540" y="37">Restore</text><text x="900" y="37">Throw and maximize</text>
   <use xlink:href="#display" x="112" y="60"/><g transform="translate(136 70)"><g class="shrink"><use xlink:href="#window"/></g></g>
   <use xlink:href="#display" x="472" y="60"/><g transform="translate(496 70)"><g class="expand"><use xlink:href="#window"/></g></g>
   <use xlink:href="#display" x="757" y="60"/><use xlink:href="#display" x="907" y="60"/>

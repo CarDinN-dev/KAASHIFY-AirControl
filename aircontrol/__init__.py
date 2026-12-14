@@ -1,6 +1,6 @@
 """KAASHIFY AirControl."""
 
-VERSION = "1.0.4"
+VERSION = "1.1.0"
 PRODUCT = "KAASHIFY AirControl"
 TAGLINE = "Your hands. Your command."
 BYLINE = "Designed and developed by KAASHIFY"

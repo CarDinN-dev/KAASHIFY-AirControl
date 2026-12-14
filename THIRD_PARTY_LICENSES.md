@@ -11,7 +11,7 @@
 | CPython | 3.12 | Python Software Foundation License and bundled component notices. [Source and license](https://www.python.org/downloads/source/) |
 | PyInstaller | 6.22.3 | GPL with a bootloader exception permitting distribution of generated applications under their own terms. [License](https://pyinstaller.org/en/stable/license.html) |
 | Inno Setup | 6.7.3 | Inno Setup license. [Source and license](https://github.com/jrsoftware/issrc/tree/is-6_7_3) |
-| Other Python packages | See SBOM | The package licenses and notices go under `third-party/wheels`. [CycloneDX SBOM](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/v1.0.4/docs/SBOM.cdx.json) |
+| Other Python packages | See SBOM | The package licenses and notices go under `third-party/wheels`. [CycloneDX SBOM](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/v1.1.0/docs/SBOM.cdx.json) |
 
 Qt libraries and binding modules are loose files in the distribution. Users may replace them with interface-compatible builds and reverse-engineer for debugging LGPL component modifications. AirControl does not verify or enforce the byte identity of those DLLs. Corresponding source for the Qt C++ libraries is available from the [Qt 6.12.1 source archive](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/) and the [Qt for Python 6.12.1 source archive](https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/). The application uses Qt Core, Gui and Widgets under their LGPL option.
 

@@ -1,4 +1,18 @@
-# KAASHIFY AirControl 1.0.4 · Performance
+# KAASHIFY AirControl · Performance
+
+## 1.1.0 pointer comparison
+
+The same scripted sweep ran through both controllers with a simulated 16 ms UI timer. Distances below are computed over a 3,840-pixel desktop, using normalized coordinates before Windows rounding. The rapid sweep moved across 28% of the camera width per second. The stationary input alternated by ±0.4% of the camera width.
+
+| Camera input | Largest rapid step, 1.0.4 → 1.1.0 | Stationary peak-to-peak movement, 1.0.4 → 1.1.0 |
+| --- | ---: | ---: |
+| 15 FPS | 105.6 → 26.4 px | 15.8 → 12.3 px |
+| 30 FPS | 52.8 → 26.4 px | 8.2 → 6.3 px |
+| 60 FPS | 26.4 → 26.4 px | 4.1 → 3.2 px |
+
+These measurements describe controller output. Camera exposure, inference and Windows rendering affect perceived motion.
+
+## 1.0.4 camera measurements
 
 Measured on Windows 11 x64 on December 14, 2026. Both runs requested 640 × 480 at 30 FPS and used CPU inference. The camera benchmark runs with desktop output disabled. It retains aggregate counts and timings only.
 

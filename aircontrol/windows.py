@@ -42,6 +42,8 @@ ACTION_KEYS = {
 }
 ACTIONS = tuple(ACTION_KEYS) + ("Minimize window", "Lock computer", "Brightness up", "Brightness down")
 SW_MINIMIZE = 6
+SW_NORMAL, SW_MAXIMIZE = 1, 3
+WS_THICKFRAME, WS_MAXIMIZEBOX, WS_EX_TOOLWINDOW = 0x40000, 0x10000, 0x80
 WM_SYSCOMMAND = 0x0112
 SC_RESTORE = 0xF120
 SENSITIVE = {"Lock computer", "Screenshot"}
@@ -84,6 +86,20 @@ class MonitorInfo(c.Structure):
                 ("flags", w.DWORD), ("name", w.WCHAR * 32)]
 
 
+class Placement(c.Structure):
+    _fields_ = [("length", w.UINT), ("flags", w.UINT), ("show", w.UINT),
+                ("minimum", w.POINT), ("maximum", w.POINT), ("normal", w.RECT)]
+
+
+def fit_window(area, width, height, center=None):
+    left, top, wide, high = area
+    width, height = min(width, wide), min(height, high)
+    x, y = center or (left + wide // 2, top + high // 2)
+    x = clamp(x - width // 2, left, left + wide - width)
+    y = clamp(y - height // 2, top, top + high - height)
+    return w.RECT(x, y, x + width, y + height)
+
+
 def bind(dll, name, result, *types):
     method = getattr(dll, name)
     method.restype = result
@@ -105,6 +121,11 @@ class Windows:
         self.is_minimized = bind(self.user, "IsIconic", w.BOOL, w.HWND)
         self.post_message = bind(self.user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.last_minimized = None
+        self.grabbed = None
+        self.style = bind(self.user, "GetWindowLongW", w.LONG, w.HWND, c.c_int)
+        self.get_placement = bind(self.user, "GetWindowPlacement", w.BOOL, w.HWND, c.POINTER(Placement))
+        self.set_placement = bind(self.user, "SetWindowPlacement", w.BOOL, w.HWND, c.POINTER(Placement))
+        self.monitor_info = bind(self.user, "GetMonitorInfoW", w.BOOL, w.HANDLE, c.POINTER(MonitorInfo))
         self.window_class = bind(self.user, "GetClassNameW", c.c_int, w.HWND, w.LPWSTR, c.c_int)
         self.focus = bind(self.user, "SetForegroundWindow", w.BOOL, w.HWND)
         self.is_window = bind(self.user, "IsWindow", w.BOOL, w.HWND)
@@ -141,7 +162,6 @@ class Windows:
 
     def _monitors(self):
         callback_type = c.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, c.POINTER(w.RECT), w.LPARAM)
-        info = bind(self.user, "GetMonitorInfoW", w.BOOL, w.HANDLE, c.POINTER(MonitorInfo))
         enumerate_monitors = bind(self.user, "EnumDisplayMonitors", w.BOOL, w.HDC,
                                   c.POINTER(w.RECT), callback_type, w.LPARAM)
         displays = {}
@@ -150,7 +170,7 @@ class Windows:
         def collect(monitor, dc, rect, data):
             details = MonitorInfo()
             details.size = c.sizeof(details)
-            if info(monitor, c.byref(details)):
+            if self.monitor_info(monitor, c.byref(details)):
                 area = details.monitor
                 displays[monitor] = (details.name.split("\\")[-1],
                                      (area.left, area.top, area.right - area.left, area.bottom - area.top))
@@ -167,6 +187,87 @@ class Windows:
         thread = self.window_process(handle, c.byref(pid))
         return (thread, pid.value) if thread and pid.value else None
 
+    def _workspace(self, monitor):
+        details = MonitorInfo(size=c.sizeof(MonitorInfo))
+        if not self.monitor_info(monitor, c.byref(details)):
+            return None
+        # WINDOWPLACEMENT uses workspace coordinates, excluding taskbar offsets.
+        work = details.work
+        return (details.monitor.left, details.monitor.top, work.right - work.left, work.bottom - work.top)
+
+    def _grab(self, handle):
+        owner = self._window_owner(handle)
+        if not owner or not self.style(handle, -16) & WS_THICKFRAME or self.style(handle, -20) & WS_EX_TOOLWINDOW:
+            return False
+        monitor = self.monitor_from_window(handle, 0)
+        area = self._workspace(monitor)
+        original = Placement(length=c.sizeof(Placement))
+        if not area or not self.get_placement(handle, c.byref(original)) or original.show not in (SW_NORMAL, SW_MAXIMIZE):
+            return False
+        if self.grabbed and self.grabbed[:2] == (handle, owner) and original.show == SW_NORMAL:
+            return False
+        small = Placement.from_buffer_copy(original)
+        small.show = SW_NORMAL
+        rect = original.normal
+        width, height = round(area[2] * .35), round(area[3] * .35)
+        center = None
+        if original.show == SW_NORMAL:
+            width, height = min(width, rect.right - rect.left), min(height, rect.bottom - rect.top)
+            center = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+        small.normal = fit_window(area, width, height, center)
+        if self.foreground() != handle or not self.set_placement(handle, c.byref(small)):
+            return False
+        self.grabbed = handle, owner, original, monitor
+        # Apps can enforce a larger minimum size, pushing the far edge off screen.
+        if self.get_placement(handle, c.byref(small)) and small.show == SW_NORMAL:
+            rect = small.normal
+            actual = rect.right - rect.left, rect.bottom - rect.top
+            if actual[0] > width or actual[1] > height:
+                small.normal = fit_window(area, *actual, center)
+                self.set_placement(handle, c.byref(small))
+        return True
+
+    def _place_grabbed(self, name):
+        handle, owner, original, source = self.grabbed
+        current = Placement(length=c.sizeof(Placement))
+        if (not self.is_window(handle) or self._window_owner(handle) != owner
+                or not self.get_placement(handle, c.byref(current)) or current.show != SW_NORMAL):
+            self.grabbed = None
+            return False
+        monitor = self.monitor_from_window(handle, 0)
+        placement = Placement.from_buffer_copy(original)
+        if name != "Restore window":
+            if not self.style(handle, -16) & WS_MAXIMIZEBOX:
+                return False
+            monitor = self._neighbor(monitor, name == "Move window right")
+            placement.show = SW_MAXIMIZE
+        if not monitor:
+            return False
+        if monitor != source or name != "Restore window":
+            area = self._workspace(monitor)
+            if not area:
+                return False
+            rect = original.normal
+            placement.maximum = w.POINT(-1, -1)
+            placement.normal = fit_window(area, rect.right - rect.left, rect.bottom - rect.top)
+        if not self.set_placement(handle, c.byref(placement)):
+            return False
+        self.grabbed = None
+        self.focus(handle)
+        return True
+
+    def _neighbor(self, current, right):
+        monitors = self._monitors()
+        if current not in monitors:
+            return None
+        left, top, width, height = monitors[current][1]
+        candidates = []
+        for handle, (_, (x, y, wide, high)) in monitors.items():
+            gap = x - left - width if right else left - x - wide
+            if gap >= 0:
+                candidates.append((gap, abs(2 * (y - top) + high - height), handle))
+        return min(candidates)[2] if candidates else None
+
     def _restore_window(self):
         if not self.last_minimized:
             return False
@@ -182,27 +283,28 @@ class Windows:
         return True
 
     def _window_action(self, name):
+        if name.startswith("Move window") and self.grabbed:
+            return self._place_grabbed(name)
         handle = self.foreground()
         kind = c.create_unicode_buffer(128)
         if (not handle or not self.window_class(handle, kind, len(kind))
                 or kind.value in {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}):
             return False
+        if name == "Grab window":
+            return self._grab(handle)
         if name == "Minimize window":
             owner = self._window_owner(handle)
             if not owner or self.foreground() != handle or not self.show_window(handle, SW_MINIMIZE):
                 return False
             self.last_minimized = (handle, owner)
+            if self.grabbed and self.grabbed[0] == handle:
+                self.grabbed = None
             return True
 
-        monitors = self._monitors()
         current = self.monitor_from_window(handle, 0)
-        if current not in monitors:
-            return False
-        left, _, width, _ = monitors[current][1]
         right = name == "Move window right"
         # The Windows shortcut can wrap around at the outer edge.
-        if not any((x >= left + width if right else x + size <= left)
-                   for _, (x, _, size, _) in monitors.values()):
+        if not self._neighbor(current, right):
             return False
         if self.foreground() != handle or any(self.key_state(vk) & 0x8000 for vk in MODIFIERS.values()):
             return False
@@ -314,8 +416,8 @@ class Windows:
 
     def action(self, name):
         if name == "Restore window":
-            return self._restore_window()
-        if name in {"Minimize window", "Move window left", "Move window right"}:
+            return self._place_grabbed(name) if self.grabbed else self._restore_window()
+        if name in {"Grab window", "Minimize window", "Move window left", "Move window right"}:
             return self._window_action(name)
         if name == "Lock computer":
             if not self.user.LockWorkStation():

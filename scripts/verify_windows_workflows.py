@@ -162,10 +162,9 @@ def window_gestures(replay):
     native_action = output.action
 
     def guarded_action(name):
-        if name == "Restore window":
-            if not output.last_minimized or output.last_minimized[0] != handle:
-                raise RuntimeError("Refusing to restore a window outside the test.")
-        elif output.foreground() != handle:
+        if output.grabbed and output.grabbed[0] != handle:
+            raise RuntimeError("Refusing to move a window outside the test.")
+        if output.foreground() != handle or (name == "Restore window" and not output.grabbed):
             raise RuntimeError(f"Refusing to send {name} outside the test window.")
         return native_action(name)
 
@@ -182,29 +181,38 @@ def window_gestures(replay):
     restores = []
     zoomed = bind(output.user, "IsZoomed", w.BOOL, w.HWND)
 
-    def minimize_restore(maximized, later):
+    def grab(maximized, later):
         if maximized:
             window.showMaximized()
         else:
             window.showNormal()
+            window.resize(820, 480)
         QTest.qWait(350)
         for _ in range(18):
             feed(replay.palm_at(.50, .62))
         display, rect, count = screen(), win32gui.GetWindowRect(handle), commands.count
         if bool(zoomed(handle)) != maximized:
             raise RuntimeError("Wrong starting window state.")
-        for _ in range(36):
+        for _ in range(20):
             feed(replay.position(replay.fist, .50, .62))
-        if commands.count != count + 1 or not win32gui.IsIconic(handle) or not win32gui.IsWindowVisible(handle):
-            raise RuntimeError("Holding a fist did not minimize exactly once.")
+        small = win32gui.GetWindowRect(handle)
+        area = output._workspace(screens[display])
+        if (commands.count != count + 1 or not output.grabbed or zoomed(handle) or screen() != display
+                or win32gui.IsIconic(handle) or not win32gui.IsWindowVisible(handle)
+                or abs(small[2] - small[0] - area[2] * .35) > 2
+                or abs(small[3] - small[1] - area[3] * .35) > 2):
+            raise RuntimeError(f"Expected a single grab, got {commands.last} at {small} in {area}.")
         if later:
             for _ in range(22):
                 feed(replay.palm_at(.5, .62))
-            if not win32gui.IsIconic(handle) or commands.count != count + 1:
-                raise RuntimeError("Opening a stationary fist restored the window.")
+            if win32gui.GetWindowRect(handle) != small or commands.count != count + 1:
+                raise RuntimeError("Opening a stationary fist moved the window.")
+        return display, rect, count
+
+    def grab_restore(maximized, later):
+        display, rect, count = grab(maximized, later)
         for y in (.55, .47, .40, .36, .33):
             feed(replay.palm_at(.5, y))
-        wait_for(lambda: not win32gui.IsIconic(handle), f"Restore failed after {commands.last}.")
         QTest.qWait(300)
         after = win32gui.GetWindowRect(handle)
         if (commands.count != count + 2 or commands.last != "Restore window" or screen() != display
@@ -213,6 +221,20 @@ def window_gestures(replay):
         wait_for(lambda: output.foreground() == handle, "The restored window did not regain focus.", 4)
         restores.append({"display": display + 1, "maximized": maximized, "delayed": later,
                          "position_and_size_preserved": True, "focused": True})
+
+    def throw(later):
+        display, _, count = grab(not later, later)
+        direction = 1 if display == 0 else -1
+        if not later:
+            for offset in (.04, .09):
+                feed(replay.position(replay.fist, .5 + direction * offset, .62))
+        for offset in ((.04, .08, .12, .16) if later else (.12, .16, .17)):
+            feed(replay.palm_at(.5 + direction * offset, .62))
+        QTest.qWait(300)
+        if (screen() == display or not zoomed(handle) or output.grabbed or commands.count != count + 2
+                or output.foreground() != handle):
+            raise RuntimeError(f"Throw failed from display {display + 1} after {commands.last}.")
+        return {"from": display + 1, "to": screen() + 1, "delayed": later, "maximized": True}
 
     output.action = guarded_action
     try:
@@ -224,8 +246,9 @@ def window_gestures(replay):
             feed(replay.fist)
         if commands.count or not zoomed(handle):
             raise RuntimeError("Ordinary movement triggered a window action.")
-        minimize_restore(True, False)
-        minimize_restore(False, True)
+        grab_restore(True, False)
+        grab_restore(False, True)
+        throws = [throw(False), throw(True)]
         moves = []
         first = screen()
         for target in (first, 1 - first, 1 - first, first):
@@ -244,9 +267,9 @@ def window_gestures(replay):
                 raise RuntimeError(f"Expected {expected} on display {target}, got {commands.last} on {screen()}.")
             moves.append([direction, monitors[screen()][1][0], before != target])
             if before != target and target != first:
-                minimize_restore(False, False)
-                minimize_restore(True, True)
-        return {"held_fist_minimizations": len(restores), "restores": restores, "ordinary_motion_actions": 0,
+                grab_restore(False, False)
+                grab_restore(True, True)
+        return {"throws": throws, "restores": restores, "ordinary_motion_actions": 0,
                 "flick_direction_display_moved": moves}
     finally:
         output.action = native_action
