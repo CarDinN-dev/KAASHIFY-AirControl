@@ -77,7 +77,12 @@ def test_kaashify_windows_metadata():
     setup = (packaging / "AirControl.iss").read_text(encoding="utf-8-sig")
     version = (packaging / "version.txt").read_text(encoding="utf-8")
     assert all(item in setup and item in version for item in (PRODUCT, VERSION, COPYRIGHT))
-    assert setup.count(f'AppUserModelID: "{APP_ID}"') == 2
+    shortcuts = [line for line in setup.splitlines() if line.startswith('Name: "{auto')]
+    assert len(shortcuts) == 2
+    assert '#define BrandIcon "KAASHIFY-AirControl.ico"' in setup
+    for shortcut in shortcuts:
+        assert f'AppUserModelID: "{APP_ID}"' in shortcut
+        assert r'IconFilename: "{app}\{#BrandIcon}"' in shortcut
     with Image.open(ASSETS / "icon.ico") as icon, Image.open(ASSETS / "icon.png") as mark:
         assert icon.size == mark.size == (256, 256) and icon.tobytes() == mark.tobytes()
         assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= icon.ico.sizes()

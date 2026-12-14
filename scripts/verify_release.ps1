@@ -29,6 +29,23 @@ function Test-Branding($Executable) {
     Write-Output "$($info.FileDescription.Trim()) $($info.FileVersion.Trim()) · $($info.LegalCopyright.Trim())"
 }
 
+function Test-Shortcuts($Folder) {
+    $icon = Join-Path $Folder 'KAASHIFY-AirControl.ico'
+    if ((Get-FileHash -LiteralPath $icon).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'aircontrol/assets/icon.ico')).Hash) {
+        throw 'The installed shortcut icon differs from the KAASHIFY mark.'
+    }
+    $links = New-Object -ComObject WScript.Shell
+    $shell = New-Object -ComObject Shell.Application
+    foreach ($path in @($startMenu, $desktop)) {
+        $link = $links.CreateShortcut($path)
+        $item = $shell.NameSpace((Split-Path $path)).ParseName((Split-Path $path -Leaf))
+        if ($link.TargetPath -ne (Join-Path $Folder $exe) -or $link.IconLocation -ne "$icon,0" -or
+            $item.ExtendedProperty('System.AppUserModel.ID') -ne 'KAASHIFY.AirControl') {
+            throw "Unexpected target, taskbar identity or icon for $path."
+        }
+    }
+}
+
 function Test-App($Folder, $Name, $Extra = '') {
     Test-Branding (Join-Path $Folder $exe)
     foreach ($file in @('LICENSE','THIRD_PARTY_LICENSES.md','USER_GUIDE.md','third-party/qt/LGPL-3.0-only.txt',
@@ -85,6 +102,7 @@ try {
     foreach ($required in @($uninstaller, $registry, $startMenu, $desktop)) {
         if (-not (Test-Path -LiteralPath $required)) { throw "Installer did not produce $required." }
     }
+    Test-Shortcuts $install
     Test-App $install 'installed'
     Write-Output 'Per-user install, Start Menu shortcut, desktop shortcut, and installed app passed.'
 }
@@ -93,7 +111,7 @@ finally {
         Invoke-AndCheck $uninstaller '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
     }
 }
-foreach ($removed in @((Join-Path $install $exe), $registry, $startMenu, $desktop)) {
+foreach ($removed in @((Join-Path $install $exe), (Join-Path $install 'KAASHIFY-AirControl.ico'), $registry, $startMenu, $desktop)) {
     if (Test-Path -LiteralPath $removed) { throw "Uninstaller did not remove $removed." }
 }
 Write-Output 'Uninstall removed the application executable, installed-app entry, and shortcuts.'

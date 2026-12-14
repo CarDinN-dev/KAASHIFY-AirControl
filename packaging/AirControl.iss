@@ -1,6 +1,7 @@
 ﻿#define Title "KAASHIFY AirControl"
 #define Version "1.0.4"
 #define Main "KAASHIFY-AirControl.exe"
+#define BrandIcon "KAASHIFY-AirControl.ico"
 #ifndef Distribution
   #define Distribution "..\dist\KAASHIFY-AirControl"
 #endif
@@ -29,7 +30,7 @@ OutputBaseFilename=KAASHIFY-AirControl-Setup
 SetupIconFile=..\aircontrol\assets\icon.ico
 WizardSmallImageFile=..\aircontrol\assets\icon.png
 WizardImageFile=..\build\wizard.png
-UninstallDisplayIcon={app}\{#Main}
+UninstallDisplayIcon={app}\{#BrandIcon}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -40,10 +41,12 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#Distribution}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Give the shell a fresh icon path when upgrading from the original executable icon.
+Source: "..\aircontrol\assets\icon.ico"; DestDir: "{app}"; DestName: "{#BrandIcon}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#Title}"; Filename: "{app}\{#Main}"; IconFilename: "{app}\{#Main}"; IconIndex: 0; AppUserModelID: "KAASHIFY.AirControl"
-Name: "{autodesktop}\{#Title}"; Filename: "{app}\{#Main}"; IconFilename: "{app}\{#Main}"; IconIndex: 0; AppUserModelID: "KAASHIFY.AirControl"; Tasks: desktopicon
+Name: "{autoprograms}\{#Title}"; Filename: "{app}\{#Main}"; IconFilename: "{app}\{#BrandIcon}"; IconIndex: 0; AppUserModelID: "KAASHIFY.AirControl"
+Name: "{autodesktop}\{#Title}"; Filename: "{app}\{#Main}"; IconFilename: "{app}\{#BrandIcon}"; IconIndex: 0; AppUserModelID: "KAASHIFY.AirControl"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "KAASHIFY AirControl"; Flags: uninsdeletevalue

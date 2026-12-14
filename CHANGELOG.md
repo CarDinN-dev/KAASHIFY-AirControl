@@ -1,5 +1,9 @@
 # KAASHIFY AirControl · Changelog
 
+## Unreleased
+
+- Windows now uses a dedicated KAASHIFY icon for the Start menu and desktop shortcuts so the taskbar can pick up the new logo after an upgrade.
+
 ## 1.0.4
 
 - Open your fist as you lift or flick an open palm up later to restore the last window minimized by AirControl. Normal and maximized windows keep their placement.
