@@ -44,7 +44,24 @@ uv pip compile --no-header --generate-hashes --python .venv/Scripts/python.exe r
 uv pip compile --no-header --generate-hashes --python .venv/Scripts/python.exe requirements.in -c requirements-dev.txt -o requirements.txt
 ```
 
-## Local 1.2.0 verification
+## Signing a Windows release
+
+SignPath approval is pending. Ordinary builds and pull requests run without signing credentials. Keep the [Code signing policy](CODE_SIGNING.md), privacy policy and release notes accurate as the project's status changes.
+
+### One-time setup after approval
+
+1. Enable MFA on both services. Configure the [GitHub trusted build system](https://docs.signpath.io/trusted-build-systems/github) for this repository and restrict signing to the reviewed `main` branch and `.github/workflows/sign-windows.yml`. Grant the SignPath GitHub App access only to this repository if required. Confirm eligibility of the reserved branding, Inno Setup, bundled model, Qt LGPL distribution and Windows runtime files with the Foundation.
+2. In SignPath create two artifact configurations named `app` and `installer` from [app.xml](packaging/signpath/app.xml) and [installer.xml](packaging/signpath/installer.xml). Each expects one EXE inside the GitHub artifact ZIP. Require the Foundation certificate, timestamping, source verification and manual approval for each request. Grant the CI account submission rights only.
+3. In GitHub create the `signpath` environment. Limit deployment to `main` and protect changes to that branch. Set environment variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`. Store the submitter token as the environment secret `SIGNPATH_API_TOKEN`. Never commit it or put a private key in the repository.
+
+### Each release
+
+1. Check version resources against `aircontrol/__init__.py`, update the release links, notices and SBOM, and review the passing Windows build for the intended commit. Run **Sign Windows release** manually on `main`.
+2. Review the repository, workflow, commit, artifact name and version in SignPath for each request. Approve the application first. The workflow verifies it and embeds it in the installer. Review and approve the installer separately within the next one-hour approval window.
+3. Use only the final `signed-windows-*` artifact from the successful run. Verification checks the publisher, timestamp, product metadata, hashes, portable startup and temporary installation. For a local repeat, keep the signed app in `dist/KAASHIFY-AirControl` and the three release files in `release`, then run `pwsh -File scripts/verify_release.ps1 -Headless -RequireSigned` on a clean test account.
+4. Tag that exact commit with a new version and upload the installer, ZIP and `SHA256SUMS.txt` together. Include the [Code signing policy](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/main/CODE_SIGNING.md), signature status and workflow run in the release notes. Recheck downloaded hashes. Never replace an unsigned build under the same version or publish a failed signing run.
+
+## Local verification
 
 Run the full suite with `.venv/Scripts/python.exe -m pytest -q`. The cases in `tests/test_improvements.py` use simulated outputs. To check the packaged executable and archive without changing an existing installation, use `pwsh -File scripts/verify_release.ps1 -PortableOnly`. Add `-Headless` when a native Windows message loop is unavailable. The source and packaged self-tests keep windows hidden and the camera off.
 

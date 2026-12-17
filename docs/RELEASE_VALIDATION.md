@@ -1,19 +1,19 @@
-# KAASHIFY AirControl 1.1.0 · Package verification
+# KAASHIFY AirControl · Package verification
 
-Windows 11 x64 · December 14, 2026
+Windows 11 x64
 
-[Download v1.1.0](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/tag/v1.1.0) · [Feature verification](FEATURE_TEST_REPORT.md) · [Gesture guide](../USER_GUIDE.md)
+[Download v1.2.2](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/tag/v1.2.2) · [Code signing policy](../CODE_SIGNING.md) · [Gesture guide](../USER_GUIDE.md)
 
 ## Verify the current release
 
-Download the [checksum file](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/SHA256SUMS.txt) alongside the installer or portable ZIP. From the download folder, compare the hash for the file you chose with its entry in the checksum file.
+Download the [checksum file](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/SHA256SUMS.txt) alongside the installer or portable ZIP. From the download folder, compare the hash for the file you chose with its entry in the checksum file.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\KAASHIFY-AirControl-Setup.exe
 Get-FileHash -Algorithm SHA256 .\KAASHIFY-AirControl-Portable.zip
 ```
 
-Both downloads are unsigned. Quit AirControl before upgrading. To launch it from the desktop, select **Create a desktop shortcut** during setup. Check **About** for version 1.1.0 after launching. The camera starts off.
+Both downloads are unsigned. Quit AirControl before upgrading. To launch it from the desktop, select **Create a desktop shortcut** during setup. Check **About** for version 1.2.2 after launching. The camera starts off.
 
 For local package checks, see [Development](../DEVELOPMENT.md). The portable verification command checks both downloads, extracts the archive and starts the packaged application with isolated settings.
 

@@ -1,0 +1,115 @@
+name: Sign Windows release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: sign-windows
+
+jobs:
+  sign:
+    if: github.repository == 'CarDinN-dev/KAASHIFY-AirControl' && github.ref == 'refs/heads/main'
+    environment: signpath
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - name: Require configured SignPath environment
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          if (!$env:ORG -or !$env:PROJECT -or !$env:POLICY -or $env:HAS_TOKEN -ne 'true') {
+            throw 'Configure the signpath environment as described in DEVELOPMENT.md.'
+          }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Test locked dependencies and build the application
+        id: build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv
+          .venv/Scripts/python.exe -m pip install --require-hashes -r requirements-dev.txt
+          .venv/Scripts/python.exe -m pytest -q
+          .venv/Scripts/pip-audit.exe -r requirements.txt --require-hashes --disable-pip
+          .venv/Scripts/cyclonedx-py.exe requirements requirements.txt --output-reproducible --of JSON -o docs/SBOM.cdx.json
+          ./scripts/build_windows.ps1 -Stage App
+          $version = ./scripts/check_binary.ps1 -Path dist/KAASHIFY-AirControl/KAASHIFY-AirControl.exe
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: app
+        with:
+          name: unsigned-app-${{ github.run_attempt }}
+          path: dist/KAASHIFY-AirControl/KAASHIFY-AirControl.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request app signature and wait for manual approval
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.build.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed-app
+      - name: Verify and use the signed app
+        run: |
+          $signed = 'build/signed-app/KAASHIFY-AirControl.exe'
+          ./scripts/check_binary.ps1 -Path $signed -RequireSigned
+          Copy-Item -LiteralPath $signed -Destination 'dist/KAASHIFY-AirControl/KAASHIFY-AirControl.exe' -Force
+      - name: Build installer with signed application
+        run: |
+          ./scripts/build_windows.ps1 -Stage Installer
+          ./scripts/check_binary.ps1 -Path release/KAASHIFY-AirControl-Setup.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: installer
+        with:
+          name: unsigned-installer-${{ github.run_attempt }}
+          path: release/KAASHIFY-AirControl-Setup.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request installer signature and wait for manual approval
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.build.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed-installer
+      - name: Verify and use the signed installer
+        run: |
+          $signed = 'build/signed-installer/KAASHIFY-AirControl-Setup.exe'
+          ./scripts/check_binary.ps1 -Path $signed -RequireSigned
+          Copy-Item -LiteralPath $signed -Destination 'release/KAASHIFY-AirControl-Setup.exe' -Force
+      - name: Package, hash and verify both editions
+        run: |
+          ./scripts/build_windows.ps1 -Stage Package
+          ./scripts/verify_release.ps1 -Headless -RequireSigned
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-windows-${{ steps.build.outputs.version }}-${{ github.run_attempt }}
+          path: |
+            release/KAASHIFY-AirControl-Setup.exe
+            release/KAASHIFY-AirControl-Portable.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error

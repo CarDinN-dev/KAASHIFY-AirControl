@@ -11,7 +11,9 @@
 | CPython | 3.12 | Python Software Foundation License and bundled component notices. [Source and license](https://www.python.org/downloads/source/) |
 | PyInstaller | 6.22.3 | GPL with a bootloader exception permitting distribution of generated applications under their own terms. [License](https://pyinstaller.org/en/stable/license.html) |
 | Inno Setup | 6.7.3 | Inno Setup license. [Source and license](https://github.com/jrsoftware/issrc/tree/is-6_7_3) |
-| Other Python packages | See SBOM | The package licenses and notices go under `third-party/wheels`. [CycloneDX SBOM](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/v1.1.0/docs/SBOM.cdx.json) |
+| Windows runtime libraries | Varies by build | Microsoft Visual C++ runtime, Universal CRT and API set DLLs may accompany Python and native wheels. These retain Microsoft's terms. [Runtime redistribution](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) |
+| FlatBuffers Python | 25.12.19 | Apache-2.0. Copyright 2014 Google Inc. [Source](https://github.com/google/flatbuffers/tree/v25.12.19/python) · [License text](LICENSE) |
+| Other Python packages | See SBOM | See the bundled notices under `third-party/wheels`. The [runtime SBOM](https://github.com/CarDinN-dev/KAASHIFY-AirControl/blob/main/docs/SBOM.cdx.json) is generated from the hashed runtime lock. Use `SBOM.cdx.json` beside the EXE for the packaged version. |
 
 Qt libraries and binding modules are loose files in the distribution. Users may replace them with interface-compatible builds and reverse-engineer for debugging LGPL component modifications. AirControl does not verify or enforce the byte identity of those DLLs. Corresponding source for the Qt C++ libraries is available from the [Qt 6.12.1 source archive](https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/) and the [Qt for Python 6.12.1 source archive](https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/). The application uses Qt Core, Gui and Widgets under their LGPL option.
 

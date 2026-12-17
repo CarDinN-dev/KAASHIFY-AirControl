@@ -31,8 +31,8 @@ jobs:
         run: .venv/Scripts/cyclonedx-py.exe requirements requirements.txt --output-reproducible --of JSON -o docs/SBOM.cdx.json
       - name: Build portable package and per-user installer
         run: pwsh -File scripts/build_windows.ps1
-      - name: Verify checksums, portable archive, model and startup
-        run: pwsh -File scripts/verify_release.ps1 -Headless -PortableOnly
+      - name: Verify checksums, portable startup, installation and removal
+        run: pwsh -File scripts/verify_release.ps1 -Headless
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: KAASHIFY-AirControl-Windows

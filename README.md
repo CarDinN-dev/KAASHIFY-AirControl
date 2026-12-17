@@ -29,6 +29,8 @@ Press **Ctrl+Alt+F10** to pause commands and release held input. If another prog
 
 These downloads are unsigned. To verify a file, run `Get-FileHash .\KAASHIFY-AirControl-Setup.exe -Algorithm SHA256` in its folder and compare the result with [SHA256SUMS.txt](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/SHA256SUMS.txt). Use the ZIP filename for the portable edition.
 
+[Code signing policy](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md). We plan to use SignPath Foundation for future Windows builds, subject to approval.
+
 ## Try the window gestures
 
 ![A fist shrinks the active window, a lifted palm restores it and a sideways throw maximizes it on the next display](docs/window-gestures.svg)

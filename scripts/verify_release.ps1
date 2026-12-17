@@ -1,4 +1,4 @@
-param([switch]$Screenshots, [switch]$Headless, [switch]$PortableOnly)
+param([switch]$Screenshots, [switch]$Headless, [switch]$PortableOnly, [switch]$RequireSigned)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -20,15 +20,6 @@ function Invoke-AndCheck($Executable, $Arguments) {
     }
 }
 
-function Test-Branding($Executable) {
-    $info = (Get-Item -LiteralPath $Executable).VersionInfo
-    if ($info.CompanyName.Trim() -ne 'KAASHIFY' -or $info.ProductName.Trim() -ne 'KAASHIFY AirControl' -or
-        $info.LegalCopyright.Trim() -ne '© 2026 KAASHIFY') {
-        throw "Unexpected product metadata in $Executable."
-    }
-    Write-Output "$($info.FileDescription.Trim()) $($info.FileVersion.Trim()) · $($info.LegalCopyright.Trim())"
-}
-
 function Test-Shortcuts($Folder) {
     $icon = Join-Path $Folder 'KAASHIFY-AirControl.ico'
     if ((Get-FileHash -LiteralPath $icon).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'aircontrol/assets/icon.ico')).Hash) {
@@ -47,8 +38,13 @@ function Test-Shortcuts($Folder) {
 }
 
 function Test-App($Folder, $Name, $Extra = '') {
-    Test-Branding (Join-Path $Folder $exe)
-    foreach ($file in @('LICENSE','THIRD_PARTY_LICENSES.md','USER_GUIDE.md','third-party/qt/LGPL-3.0-only.txt',
+    $app = Join-Path $Folder $exe
+    & "$PSScriptRoot/check_binary.ps1" -Path $app -RequireSigned:$RequireSigned
+    if ($RequireSigned -and (Get-FileHash -LiteralPath $app).Hash -ne
+        (Get-FileHash -LiteralPath "$root/dist/KAASHIFY-AirControl/$exe").Hash) {
+        throw "The $Name executable differs from the signed build."
+    }
+    foreach ($file in @('LICENSE','THIRD_PARTY_LICENSES.md','USER_GUIDE.md','CODE_SIGNING.md','PRIVACY.md','third-party/qt/LGPL-3.0-only.txt',
                          'third-party/wheels/mediapipe/licenses/NOTICE')) {
         if ((Get-FileHash -LiteralPath (Join-Path $Folder $file)).Hash -ne
             (Get-FileHash -LiteralPath (Join-Path $root $file)).Hash) { throw "Invalid $file in $Name." }
@@ -76,15 +72,17 @@ if (-not $PortableOnly -and ((Test-Path -LiteralPath $registry) -or (Test-Path -
 }
 
 New-Item -ItemType Directory -Path $portable -Force | Out-Null
-foreach ($line in Get-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt')) {
-    $hash, $name = $line -split '  ', 2
-    if ((Get-FileHash -LiteralPath (Join-Path $release $name)).Hash -ne $hash) {
+$sums = @(Get-Content -LiteralPath (Join-Path $release 'SHA256SUMS.txt'))
+if ($sums.Count -ne 2) { throw 'Expected exactly two release checksums.' }
+foreach ($name in 'KAASHIFY-AirControl-Setup.exe','KAASHIFY-AirControl-Portable.zip') {
+    $hash = (Get-FileHash -LiteralPath (Join-Path $release $name)).Hash
+    if ($sums -notcontains "$hash  $name") {
         throw "Release checksum mismatch for $name."
     }
 }
 
 $setup = Join-Path $release 'KAASHIFY-AirControl-Setup.exe'
-Test-Branding $setup
+& "$PSScriptRoot/check_binary.ps1" -Path $setup -RequireSigned:$RequireSigned
 tar.exe -xf (Join-Path $release 'KAASHIFY-AirControl-Portable.zip') -C $portable
 $snapshotOptions = ''
 if ($Screenshots) {
