@@ -1,5 +1,5 @@
 ﻿#define Title "KAASHIFY AirControl"
-#define Version "1.1.0"
+#define Version "1.2.0"
 #define Main "KAASHIFY-AirControl.exe"
 #define BrandIcon "KAASHIFY-AirControl.ico"
 #ifndef Distribution

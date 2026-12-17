@@ -4,7 +4,7 @@ from time import perf_counter as monotonic
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from . import PRODUCT
 from .pages import button
@@ -37,6 +37,13 @@ class Keyboard(QWidget):
         top.addWidget(label(self.windowTitle(), "Section"), 1)
         top.addWidget(button("Hide", self.hide))
         self.layout.addLayout(top)
+        self.progress = QProgressBar()
+        self.progress.setAccessibleName("Dwell progress")
+        self.progress.setFixedHeight(7)
+        self.progress.setTextVisible(False)
+        self.layout.addWidget(self.progress)
+        self.destination = label("Focus a target app · Move away to cancel dwell", "Caption")
+        self.layout.addWidget(self.destination)
         for index, chars in enumerate(ROWS):
             row = QHBoxLayout()
             for char in chars:
@@ -106,18 +113,30 @@ class Keyboard(QWidget):
 
     def tick(self, active):
         dwell = self.app.settings["dwell"]
+        if self.isVisible() and monotonic() - getattr(self, "last_name", 0) > .4:
+            self.last_name = monotonic()
+            self.destination.setText(f"Target · {self.app.output.foreground_exe() or 'Unavailable'}   ·   Move away to cancel dwell")
         if not self.isVisible() or not active or not dwell:
+            self.progress.setValue(0)
             self.hover, self.dwelled = None, False
             return
         key = self.childAt(self.mapFromGlobal(QCursor.pos()))
         now = monotonic()
-        if key != self.hover:
+        target = self.app.output.foreground()
+        self.progress.setValue(min(100, int((now-self.hover_time)*100000/max(350, dwell))) if key and key == self.hover else 0)
+        if key != self.hover or target != getattr(self, "hover_target", None):
+            self.hover_target = target
             self.hover, self.hover_time, self.dwelled = key, now, False
         elif isinstance(key, QPushButton) and not self.dwelled and now - self.hover_time >= max(350, dwell) / 1000:
             self.dwelled = True
             key.click()
 
+    def hideEvent(self, event):
+        self.clear()
+        super().hideEvent(event)
+
     def clear(self):
+        self.progress.setValue(0)
         self.hover, self.dwelled = None, False
         for widget in self.modifiers.values():
             widget.setChecked(False)

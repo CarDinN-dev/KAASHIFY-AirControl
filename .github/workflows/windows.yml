@@ -31,12 +31,8 @@ jobs:
         run: .venv/Scripts/cyclonedx-py.exe requirements requirements.txt --output-reproducible --of JSON -o docs/SBOM.cdx.json
       - name: Build portable package and per-user installer
         run: pwsh -File scripts/build_windows.ps1
-      - name: Smoke-test packaged app and model
-        run: |
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          $p = Start-Process -FilePath 'dist/KAASHIFY-AirControl/KAASHIFY-AirControl.exe' -ArgumentList '--self-test "build/ci-smoke.txt" --data-directory "build/ci-settings" --no-native-test' -PassThru -Wait -WindowStyle Hidden
-          if ($p.ExitCode) { Get-Content build/ci-smoke.txt -ErrorAction Continue; exit $p.ExitCode }
-          Get-Content build/ci-smoke.txt
+      - name: Verify checksums, portable archive, model and startup
+        run: pwsh -File scripts/verify_release.ps1 -Headless -PortableOnly
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: KAASHIFY-AirControl-Windows

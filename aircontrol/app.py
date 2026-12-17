@@ -2,6 +2,8 @@
 
 from argparse import ArgumentParser
 from collections import deque
+from statistics import median
+from math import ceil, dist
 from copy import deepcopy
 import ctypes as c
 from ctypes import wintypes
@@ -19,16 +21,16 @@ from PySide6.QtWidgets import (
 )
 
 from . import APP_ID, PRODUCT, VERSION
-from .control import Controller, STALE_AFTER, State
+from .control import Controller, STALE_AFTER, State, effective_bounds
 from .keyboard import Keyboard
 from .pages import NAVIGATION, Page, button, combo
-from .profiles import DEFAULTS, MODES, Store, default_profile, name_value
-from .training import evaluate, features, prepare
+from .profiles import DEFAULTS, MODES, Store, default_profile, name_value, without_samples
+from .training import conflicts, evaluate, features, prepare
 from .vision import Camera, Tracker
 from .visuals import ASSETS, Preview, label, logo, style
 from .windows import HOTKEYS, HOTKEY_ID, Windows, set_startup
 
-EDIT_PAGES = {"Gesture Studio", "Windows Controls", "Automation Studio", "Application Profiles",
+EDIT_PAGES = {"Practice", "Gesture Studio", "Windows Controls", "Automation Studio", "Application Profiles",
               "Camera Calibration", "Settings", "Privacy and Security"}
 
 
@@ -43,6 +45,9 @@ class MainWindow(QMainWindow):
         if self.selected not in self.profiles:
             self.selected = self.settings["mode"]
         self.profile = self.profiles[self.selected]
+        self.defaults = {k: self.settings[k] for k in ("bounds", "pinch_ratio", "smoothing", "acceleration")}
+        self.load_calibration()
+        self.macro_drafts = {}
         self.output = Windows()
         self.output.display = self.settings["screen"]
         self.controller = Controller(self.output)
@@ -56,6 +61,10 @@ class MainWindow(QMainWindow):
         self.notice = ""
         self.notice_expires = 0.0
         self.rates = deque(maxlen=60)
+        self.quality = ""
+        self.tracked = deque(maxlen=18)
+        self.recommendation = None
+        self.waiting = None
         self.setWindowTitle(PRODUCT)
         self.setWindowIcon(QIcon(str(ASSETS / "icon.ico")))
         self.setMinimumSize(845, 580)
@@ -103,7 +112,7 @@ class MainWindow(QMainWindow):
         controls.setSpacing(10)
         self.status = label("Camera off", "State")
         self.status.setAccessibleName("Camera and command status")
-        self.mode = combo(MODES, self.settings["mode"])
+        self.mode = combo(MODES, self.profile["mode"])
         self.mode.setAccessibleName("Operating mode")
         self.camera_button = button("Start camera", self.toggle_camera)
         self.active_button = button("Activate commands", self.toggle_active, True)
@@ -116,7 +125,7 @@ class MainWindow(QMainWindow):
         confirm = QFrame()
         confirm.setObjectName("Confirmation")
         confirm_layout = QHBoxLayout(confirm)
-        self.confirm_text = label("", "State", True)
+        self.confirm_text = label("", "Approval", True)
         confirmation_summary = QScrollArea()
         confirmation_summary.setWidgetResizable(True)
         confirmation_summary.setMaximumHeight(98)
@@ -175,6 +184,8 @@ class MainWindow(QMainWindow):
         self.nav.setCurrentRow(0)
         self.apply_theme()
         self.apply_tray()
+        if self.store.recovered:
+            self.notify("Recovered with defaults. Original rows saved in recovery: " + ", ".join(self.store.recovered))
         self.refresh()
 
     def nativeEvent(self, event_type, message):
@@ -206,8 +217,16 @@ class MainWindow(QMainWindow):
         self.nav.setCurrentRow([name for name, _ in NAVIGATION].index(title))
 
     def open_page(self, title):
+        if title != self.title and self.controller.state == State.TRAINING:
+            self.emergency()
+        if title == "Practice":
+            self.keyboard.hide()
+            self.keyboard.clear()
         if title in EDIT_PAGES and self.controller.state == State.ACTIVE:
+            self.keyboard.clear()
             self.controller.state_to(State.STANDBY, "Paused while editing controls.")
+        if self.page and hasattr(self.page, "stash"):
+            self.page.stash()
         self.title = title
         old = self.scroll.takeWidget()
         if old is not None:
@@ -244,6 +263,8 @@ class MainWindow(QMainWindow):
         self.controller.state_to(State.STANDBY, "Starting camera in standby.")
         self.camera.start()
         self.rates.clear()
+        self.tracked.clear()
+        self.quality = ""
         self.last_frame = 0.0
         self.refresh()
         return True
@@ -257,6 +278,8 @@ class MainWindow(QMainWindow):
     def stop_all(self):
         self.capture = self.calibration = None
         self.controller.state_to(State.DISABLED, "Camera and desktop commands are disabled.")
+        if self.title == "Practice":
+            self.page.simulator.release()
         if self.camera:
             self.camera.close()
         self.keyboard.clear()
@@ -267,6 +290,7 @@ class MainWindow(QMainWindow):
     def toggle_active(self):
         if self.controller.state == State.ACTIVE:
             self.controller.state_to(State.STANDBY, "Commands paused.")
+            self.keyboard.clear()
         elif self.controller.state == State.STANDBY and self.hotkey and self.title not in EDIT_PAGES:
             if self.camera.snapshot is None or monotonic() - self.camera.snapshot.timestamp >= STALE_AFTER:
                 self.notify("Wait for a live camera feed before activating commands.")
@@ -278,6 +302,8 @@ class MainWindow(QMainWindow):
 
     def emergency(self):
         self.capture = self.calibration = None
+        if self.title == "Practice":
+            self.page.simulator.release()
         self.controller.state_to(self.standby_or_disabled(), f"Emergency stop ({self.hotkey_name}). Commands paused.")
         self.keyboard.clear()
         self.notice = ""
@@ -300,17 +326,31 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def set_setting(self, key, value):
-        def save():
+        def save(value=value):
             if key == "startup":
                 set_startup(value)
-            self.store.put_setting(key, value)
+            if key == "dwell" and value:
+                value = max(value, 350)
+            if key == "drag_ms":
+                value = max(value, self.settings["confirm_ms"] + 100)
+            if key == "confirm_ms" and self.settings["drag_ms"] < value + 100:
+                self.set_setting("drag_ms", value + 100)
+            if key in self.defaults:
+                values = self.store.calibration(self.profile["name"], self.settings["camera"])
+                values[key] = value
+                self.store.save_calibration(self.profile["name"], self.settings["camera"], values)
+            else:
+                self.store.put_setting(key, value)
             self.settings[key] = value
+            if key == "camera":
+                self.load_calibration()
             if key in {"camera", "resolution", "fps", "low_light", "adaptive"}:
                 if self.standby_or_disabled() == State.STANDBY:
                     self.stop_all()
                     self.notify("Camera settings saved. Start the camera to apply them.")
             if key in {"confidence", "dominant", "two_hands", "bounds", "screen", "precision",
-                       "confirm_ms", "drag_ms", "acceleration", "scroll_speed", "gaming_pointer", "window_gestures"}:
+                       "confirm_ms", "drag_ms", "acceleration", "scroll_speed", "gaming_pointer", "window_gestures",
+                       "advanced_windows", "window_layout", "smoothing", "pinch_ratio"}:
                 self.controller.release()
             if key == "screen":
                 self.output.display = value
@@ -324,6 +364,11 @@ class MainWindow(QMainWindow):
 
         self.guard(save)
 
+    def load_calibration(self):
+        self.recommendation = None
+        self.settings.update(self.defaults)
+        self.settings.update(self.store.calibration(self.profile["name"], self.settings["camera"]))
+
     def select_mode(self, value):
         self.store.put_setting("mode", value)
         self.settings["mode"] = value
@@ -336,17 +381,30 @@ class MainWindow(QMainWindow):
             self.settings["selected_profile"] = name
             self.set_profile(self.profiles[name], manual=True)
             if self.title in {"Application Profiles", "Gesture Studio", "Windows Controls", "Gesture Library",
-                              "Automation Studio"}:
+                              "Automation Studio", "Practice", "Settings", "Camera Calibration"}:
                 self.open_page(self.title)
 
     def set_profile(self, profile, manual=False):
         if manual or self.profile["name"] != profile["name"]:
+            if self.controller.state == State.TRAINING:
+                self.emergency()
             self.controller.release()
+            self.keyboard.clear()
+            self.profile = profile
+            self.load_calibration()
             self.load_lesson()
+            if not manual and self.title == "Gesture Library":
+                offset = self.scroll.verticalScrollBar().value()
+                self.open_page(self.title)
+                self.scroll.verticalScrollBar().setValue(offset)
         self.profile = profile
         self.mode.blockSignals(True)
         self.mode.setCurrentText(profile["mode"])
         self.mode.blockSignals(False)
+        if self.title == "Dashboard" and hasattr(self.page, "sensitivity"):
+            self.page.sensitivity.blockSignals(True)
+            self.page.sensitivity.setValue(self.settings["acceleration"])
+            self.page.sensitivity.blockSignals(False)
 
     def create_profile(self, name, mode):
         name = name_value(name)
@@ -356,16 +414,20 @@ class MainWindow(QMainWindow):
         self.select_profile(name)
 
     def save_profile(self, profile):
+        if profile["foreground"] and any(p["name"] != profile["name"] and p["foreground"] == profile["foreground"]
+                                         for p in self.profiles.values()):
+            raise ValueError("Another profile already uses this foreground app.")
         saved = self.store.save(profile)
         self.profiles[saved["name"]] = saved
         if self.profile["name"] == saved["name"]:
-            self.profile = saved
+            self.set_profile(saved)
         self.controller.release()
         self.notify(f"Saved {saved['name']}.")
 
     def delete_profile(self, name):
         self.store.delete(name)
         del self.profiles[name]
+        self.macro_drafts.pop(name, None)
         self.select_profile(self.settings["mode"])
 
     def import_profile(self):
@@ -377,22 +439,27 @@ class MainWindow(QMainWindow):
                 self.select_profile(profile["name"])
                 self.notify("Profile imported with gesture mappings disabled.")
 
-    def export_profile(self):
+    def export_profile(self, omit_samples=False):
         filename, _ = QFileDialog.getSaveFileName(self, "Export profile", f"{self.profile['name']}.json",
                                                    "AirControl profiles (*.json)")
         if filename:
-            self.guard(lambda: self.store.export_file(filename, self.profile))
+            self.guard(lambda: self.store.export_file(filename, without_samples(self.profile) if omit_samples else self.profile))
 
     def load_lesson(self, name=""):
         self.capture = None
+        self.loaded_lesson = name
         self.lesson = {"name": "", "kind": "Static", "threshold": .91, "examples": [], "negatives": [],
                        "target": "(Unassigned)"}
         self.lesson_message = "Record at least 3 gesture examples."
         if name in self.profile["models"]:
             self.lesson.update(name=name, **deepcopy(self.profile["models"][name]))
+            self.lesson_message = self.sample_counts()
             self.lesson["target"] = self.profile["bindings"].get(f"Custom: {name}", "(Unassigned)")
         if self.controller.state == State.TRAINING:
             self.controller.state_to(self.standby_or_disabled())
+
+    def sample_counts(self):
+        return f"{len(self.lesson['examples'])} examples · {len(self.lesson['negatives'])} background samples"
 
     def start_capture(self, negative):
         key = "negatives" if negative else "examples"
@@ -405,6 +472,7 @@ class MainWindow(QMainWindow):
             return
         now = monotonic()
         duration = 1.20 if self.lesson["kind"] == "Dynamic" else .50
+        self.waiting = now
         self.capture = {"key": key, "start": now + 1.1, "end": now + 1.1 + duration,
                         "anchor": None, "frames": [], "kind": self.lesson["kind"], "missing": False,
                         "side": None}
@@ -414,11 +482,18 @@ class MainWindow(QMainWindow):
     def test_lesson(self):
         try:
             good, total, false, background = evaluate(self.lesson)
+            warnings = conflicts(self.lesson["name"], self.lesson, self.profile)
             self.lesson_message = f"Leave-one-out examples matched {good}/{total}. "
             if background:
                 self.lesson_message += f"Background samples misclassified {false}/{background}."
             else:
                 self.lesson_message += "Record background examples to estimate mistaken matches."
+            if false:
+                self.lesson_message += " Raise the threshold or add contrasting background samples."
+            elif good < total:
+                self.lesson_message += " Re-record outliers or lower the threshold slightly."
+            if warnings:
+                self.lesson_message += " Check overlap · " + ", ".join(warnings)
         except ValueError as error:
             self.lesson_message = str(error)
 
@@ -426,31 +501,71 @@ class MainWindow(QMainWindow):
         def save():
             title = name_value(self.lesson["name"])
             profile = deepcopy(self.profile)
-            profile["models"][title] = {key: self.lesson[key] for key in ("kind", "threshold", "examples", "negatives")}
+            model = {key: self.lesson[key] for key in ("kind", "threshold", "examples", "negatives")}
+            if title in profile["models"] and title != self.loaded_lesson and QMessageBox.question(
+                    self, "Replace gesture", f"Replace {title} and its samples?") != QMessageBox.StandardButton.Yes:
+                return
+            warnings = conflicts(title, model, profile)
+            profile["models"][title] = model
             trigger = f"Custom: {title}"
             if self.lesson["target"] == "(Unassigned)":
                 profile["bindings"].pop(trigger, None)
             else:
                 profile["bindings"][trigger] = self.lesson["target"]
             self.save_profile(profile)
-            self.lesson_message = f"Saved {title} to {profile['name']}."
+            self.loaded_lesson = title
+            self.lesson_message = f"Saved {title} · {self.sample_counts()}"
+            if warnings:
+                self.lesson_message += ". Check in Practice: " + ", ".join(warnings)
             self.open_page("Gesture Studio")
         self.guard(save)
 
-    def start_calibration(self):
+    def start_calibration(self, pinch=False):
         if not self.capture and not self.calibration and self.start_camera():
-            self.controller.state_to(State.TRAINING, "Sweep your pointing fingertip for 4 seconds.")
-            self.calibration = monotonic() + 4, []
+            self.pinch_calibration = pinch
+            self.waiting = monotonic()
+            self.controller.state_to(State.TRAINING, "Hold a comfortable index pinch." if pinch else "Point to start the sweep.")
+            self.calibration = self.waiting + 4, []
             self.notice = ""
 
     def reset_calibration(self):
         self.set_setting("bounds", DEFAULTS["bounds"])
-        self.notify("Default pointer range restored.")
+        self.set_setting("pinch_ratio", DEFAULTS["pinch_ratio"])
+        self.recommendation = None
+        self.notify("Default pointer range and pinch restored.")
+
+    def apply_recommendation(self):
+        if self.recommendation:
+            sensitivity, smoothing = self.recommendation
+            self.set_setting("acceleration", sensitivity)
+            self.set_setting("smoothing", smoothing)
+            self.notify("Applied suggested settings for this profile and camera.")
 
     def train_frame(self, snapshot, lead, other, now, fresh):
+        if not (self.capture or self.calibration):
+            return
+        if self.waiting is not None:
+            if now - self.waiting > 12:
+                self.capture = self.calibration = None
+                self.controller.state_to(self.standby_or_disabled())
+                self.notify("No usable hand. Check lighting and camera, then retry.")
+                return
+            if not fresh:
+                return
+            if self.capture:
+                if not (other or lead):
+                    return
+                duration = self.capture["end"] - self.capture["start"]
+                self.capture.update(start=now+1.1, end=now+1.1+duration)
+            else:
+                if not lead or (not self.pinch_calibration and lead.pose() != "Point"):
+                    return
+                self.calibration = now + (2 if self.pinch_calibration else 4), []
+            self.waiting = None
         if self.capture:
             capture = self.capture
             if now < capture["start"]:
+                self.lesson_message = f"Get ready · {capture['start']-now:.1f}s"
                 return
             if now <= capture["end"]:
                 self.lesson_message = "Recording landmarks…"
@@ -462,6 +577,8 @@ class MainWindow(QMainWindow):
                         capture["side"] = hand.side
                         capture["anchor"] = capture["anchor"] or hand.center
                         capture["frames"].append(features(hand, capture["anchor"]))
+                elif snapshot is None:
+                    capture["missing"] = True
                 return
             self.capture = None
             self.controller.state_to(self.standby_or_disabled())
@@ -469,29 +586,45 @@ class MainWindow(QMainWindow):
                 if capture["missing"] or len(capture["frames"]) < 4 or capture["kind"] != self.lesson["kind"]:
                     raise ValueError("Sample discarded. Keep one hand clearly visible throughout recording.")
                 self.lesson[capture["key"]].append(prepare(capture["frames"], capture["kind"]))
-                self.lesson_message = f"{len(self.lesson['examples'])} examples · {len(self.lesson['negatives'])} background samples"
+                self.lesson_message = self.sample_counts()
+                if self.title == "Gesture Studio":
+                    self.page.samples()
             except ValueError as error:
                 self.lesson_message = str(error)
-        if self.calibration:
-            end, points = self.calibration
-            if now < end:
-                if fresh and lead is not None and lead.pose() == "Point":
+            return
+        end, points = self.calibration
+        if now < end:
+            self.controller.notice = f"{'Hold index pinch' if self.pinch_calibration else 'Sweep your pointing finger'} · {end-now:.1f}s"
+            if fresh and lead is not None:
+                if self.pinch_calibration:
+                    points.append(dist(lead.xyz(4), lead.xyz(8))/lead.size)
+                elif lead.pose() == "Point":
                     points.append(lead.points[8][:2])
+            return
+        self.calibration = None
+        self.controller.state_to(self.standby_or_disabled())
+        if len(points) < 12:
+            self.notify("Too few tracked frames. Keep the dominant hand visible and retry.")
+            return
+        if self.pinch_calibration:
+            typical = median(points)
+            if typical > .35 or median(abs(v-typical) for v in points) > .06:
+                self.notify("Pinch unstable or too wide. Bring index and thumb together and retry.")
                 return
-            self.calibration = None
-            self.controller.state_to(self.standby_or_disabled())
-            if len(points) < 12:
-                self.notify("Calibration needs more frames with the dominant index finger extended.")
-                return
-            x, y = (sorted(axis) for axis in zip(*points))
-            edge = len(points) // 20
-            bounds = [max(.02, x[edge]), max(.02, y[edge]),
-                      min(.98, x[-1-edge]), min(.98, y[-1-edge])]
-            if bounds[2] - bounds[0] < .18 or bounds[3] - bounds[1] < .18:
-                self.notify("Calibration range was too small. Sweep across a wider rectangle.")
-                return
-            self.set_setting("bounds", bounds)
-            self.notify("Pointer range saved.")
+            self.set_setting("pinch_ratio", round(min(.4, max(.15, typical+.08)), 2))
+            self.notify(f"Pinch calibrated · {self.settings['pinch_ratio']:.2f} of hand size.")
+            return
+        x, y = (sorted(axis) for axis in zip(*points))
+        edge = len(points) // 20
+        bounds = [max(.02, x[edge]), max(.02, y[edge]), min(.98, x[-1-edge]), min(.98, y[-1-edge])]
+        span = min(bounds[2] - bounds[0], bounds[3] - bounds[1])
+        if span < .18:
+            self.notify("Calibration range too small. Sweep across a wider rectangle.")
+            return
+        self.set_setting("bounds", bounds)
+        noise = median(dist(b, ((a[0]+c[0])/2, (a[1]+c[1])/2)) for a,b,c in zip(points, points[1:], points[2:]))
+        self.recommendation = (round(max(.75, min(1.25, span/.55)), 2), 1.5 if noise > .008 else 1.)
+        self.notify(f"Range saved. Suggested sensitivity {self.recommendation[0]}, smoothing {self.recommendation[1]}.")
 
     def toggle_keyboard(self):
         if self.keyboard.isVisible():
@@ -510,14 +643,24 @@ class MainWindow(QMainWindow):
         if pid.value == os.getpid():
             self.notify("Focus the application where you want to type.")
             return False
-        return self.controller.commands.pending is None
+        return not (self.controller.commands.pending or self.controller.commands.steps or self.title == "Practice")
 
     def camera_permissions(self):
         self.guard(lambda: os.startfile("ms-settings:privacy-webcam"))
 
-    def open_notices(self):
+    def copy_diagnostics(self):
+        stats = f"{PRODUCT} {VERSION} · Windows x64 · {self.controller.state} · {self.profile['mode']}"
+        if self.rates:
+            stats += f" · Camera {self.rates[-1][0]:.1f} FPS · Tracking {self.rates[-1][1]:.1f} FPS"
+        QApplication.clipboard().setText(stats)
+        self.notify("Copied version, mode, state and available frame rates.")
+
+    def open_guide(self):
+        self.open_notices("USER_GUIDE.md")
+
+    def open_notices(self, file=False):
         root = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
-        notices = root / "THIRD_PARTY_LICENSES.md"
+        notices = root / (file or "THIRD_PARTY_LICENSES.md")
         try:
             text = notices.read_text(encoding="utf-8")
         except OSError as error:
@@ -525,7 +668,7 @@ class MainWindow(QMainWindow):
             return
         dialog = QDialog(self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.setWindowTitle(f"{PRODUCT} · Legal information")
+        dialog.setWindowTitle(f"{PRODUCT} · " + ("Guide" if file else "Legal information"))
         dialog.resize(780, 520)
         viewer = QTextBrowser()
         viewer.document().setBaseUrl(QUrl.fromLocalFile(str(notices)))
@@ -561,15 +704,29 @@ class MainWindow(QMainWindow):
                 if exe:
                     target = next((profile for profile in self.profiles.values()
                                    if profile["enabled"] and profile["foreground"] == exe), target)
-            if self.title not in {"Application Profiles", "Gesture Studio", "Windows Controls", "Automation Studio"}:
+            if (self.title not in EDIT_PAGES and not self.controller.commands.pending
+                    and not self.controller.commands.steps):
                 self.set_profile(target)
             self.last_foreground = now
         lead, other = self.controller.select_hands(snapshot, self.settings) if snapshot else (None, None)
         fresh = bool(snapshot and self.last_frame != snapshot.timestamp)
         self.train_frame(snapshot, lead, other, now, fresh)
-        self.controller.tick(snapshot, self.settings, self.profile, now)
+        if self.title == "Practice":
+            self.page.simulator.tick(snapshot, {**self.settings, "window_gestures": True}, self.profile, now)
+        else:
+            self.controller.tick(snapshot, self.settings, self.profile, now)
+        if fresh:
+            self.tracked.append(bool(lead))
+            if now - self.last_render >= .135:
+                light = snapshot.frame[::16, ::16].mean()
+                self.quality = ("Add front lighting" if light < 55 else "Reduce glare" if light > 220 else
+                                "Tracking unstable · keep wrist in view" if 0 < sum(self.tracked) < len(self.tracked)*.7 else
+                                "Lighting OK")
         if self.controller.commands.error and self.controller.state == State.ACTIVE:
             self.controller.state_to(State.STANDBY, self.controller.commands.error)
+        if self.controller.commands.message:
+            self.notify(self.controller.commands.message)
+            self.controller.commands.message = ""
         self.keyboard.tick(bool(lead and self.controller.state == State.ACTIVE and self.controller.gesture.armed
                                 and not self.controller.commands.pending and not self.controller.commands.steps))
         if fresh:
@@ -587,7 +744,7 @@ class MainWindow(QMainWindow):
                 self.page.chart.update()
 
     def update_preview(self, snapshot):
-        bounds = self.settings["bounds"] if self.title == "Camera Calibration" else None
+        bounds = effective_bounds(self.settings, self.profile) if self.title == "Camera Calibration" else None
         message = "Waiting for camera frames" if self.controller.state != State.DISABLED else "Camera disabled"
         self.page.preview.show_snapshot(snapshot, self.settings["skeleton"], message, bounds)
 
@@ -596,6 +753,7 @@ class MainWindow(QMainWindow):
         camera_on = state != State.DISABLED
         active = state == State.ACTIVE
         self.status.setText(f"●  Camera on  ·  {state}" if camera_on else "○  Camera off")
+        self.status.setAccessibleName(self.status.text())
         self.camera_button.setText("Stop camera" if camera_on else "Start camera")
         self.active_button.setText("Pause commands" if active else "Activate commands")
         self.active_button.setEnabled(bool(self.hotkey) and self.title not in EDIT_PAGES
@@ -620,10 +778,12 @@ class MainWindow(QMainWindow):
             if not self.isVisible() or self.isMinimized():
                 self.showNormal()
             request = pending[1]
-            summary = "\n".join(f"{step['kind']} · {step['value']}" +
-                                (f" · {step['foreground']}" if step["foreground"] else "")
+            summary = "\n".join(f"+{step['delay']} ms · {step['kind']} · {step['value']}" +
+                                (f" · only in {step['foreground']}" if step["foreground"] else "")
                                 for step in request.steps)
-            self.confirm_text.setText(f"Confirm {request.label} using the mouse or keyboard.\n{summary}")
+            remaining = max(0, ceil(pending[0] - monotonic()))
+            self.confirm_text.setText(f"{request.label} → {request.executable or 'Unknown window'} · {remaining}s left\n"
+                                      f"Keep your hand visible. Confirm with mouse or keyboard.\n{summary}")
         self.tray.setToolTip(f"{PRODUCT} · {state}")
         gesture = lead.pose(self.controller.gesture.primary.pose) if lead else "—"
         recognized = self.controller.recognized
@@ -642,20 +802,63 @@ class MainWindow(QMainWindow):
                     "Tracking" if lead else "Searching" if camera_on else "Off"),
                 "Dropped frames": str(snapshot.dropped) if snapshot else "—",
             }
+            if active and commands.timings:
+                samples = sorted(commands.timings)
+                values["p50 / p95"] = f"{median(samples):.0f} / {samples[ceil(.95*len(samples))-1]:.0f} ms"
+            else:
+                values["p50 / p95"] = "—"
             for name, widget in self.page.metrics.items():
                 widget.setText(values[name])
+                widget.setAccessibleName(f"{name} · {values[name]}")
             if hasattr(self.page, "hero_button"):
-                self.page.hero_button.setText("Stop camera" if camera_on else "Start camera")
+                self.page.headline.setText(("Gestures armed" if self.controller.gesture.armed else "Show your hand") if active
+                                           else "Check your hand" if camera_on else "Ready to practice?")
+                for key in ("Camera FPS", "Inference FPS", "Input latency"):
+                    self.page.metrics[key].parentWidget().setVisible(camera_on)
+                self.page.history.setVisible(bool(commands.history))
+                artwork = self.page.artwork
+                artwork.artwork = not camera_on
+                artwork.landmarks_only = camera_on
+                artwork.hands = snapshot.hands if snapshot else ()
+                artwork.update()
+                self.page.history.setText("Recent actions · " + ("  ›  ".join(commands.history) or "None yet"))
                 self.page.window_controls.setVisible(self.profile["mode"] == "Desktop")
                 self.page.window_controls.setEnabled(self.profile["enabled"])
+            if hasattr(self.page, "guidance"):
+                ctrl = getattr(self.page, "simulator", self.controller)
+                hand = self.settings["dominant"]
+                if not camera_on:
+                    guide = f"1  Choose your hand ({hand})   2  Start camera   3  Practice a click"
+                elif not snapshot:
+                    guide = "Waiting for camera frames · Check camera selection and permissions if this persists."
+                elif not lead:
+                    guide = f"Show your {hand.lower()} hand · Detected " + (", ".join(h.side for h in snapshot.hands) or "no hands")
+                else:
+                    guide = f"{hand} · {gesture} · " + ("Armed" if ctrl.gesture.armed else
+                            "Hold an open palm to arm" if ctrl.state == State.ACTIVE else "Standby · Practice or activate")
+                self.page.guidance.setText(guide + (" · " + self.quality if snapshot and self.quality else ""))
+                if self.title == "Practice":
+                    scores = ctrl.recognition.scores
+                    top = max(scores, key=scores.get) if scores else None
+                    score = f" · {top} {scores[top]:.0%} (needs {self.profile['models'][top]['threshold']:.1%})" if top else ""
+                    reason = ""
+                    if lead and ctrl.gesture.armed and not top and self.profile["models"]:
+                        reason = " · Built-in gesture takes priority, or waiting for a complete sample"
+                    self.page.feedback.setText(ctrl.preview or self.page.practice_board.message + score + reason)
             if self.page.preview and (snapshot is None or self.page.preview.image is None):
                 self.update_preview(snapshot)
+            if hasattr(self.page, "recommend"):
+                self.page.recommend.setEnabled(bool(self.recommendation))
+                self.page.recommend.setText("Apply suggested sensitivity and smoothing" +
+                                            (f" · {self.recommendation[0]} / {self.recommendation[1]}" if self.recommendation else ""))
             if self.page.capture_status:
                 self.page.capture_status.setText(self.lesson_message)
-        self.overlay.setVisible(self.settings["overlay"])
-        if self.settings["overlay"]:
+        throw = self.controller.preview if active else ""
+        self.overlay.setVisible(self.settings["overlay"] or bool(throw))
+        if self.settings["overlay"] or throw:
             amount = f" · {lead.confidence:.0%}" if lead else ""
-            self.overlay_label.setText(f"{self.profile['mode']}  ·  {state}\n" +
+            self.overlay_label.setWordWrap(True)
+            self.overlay_label.setText(throw or f"{self.profile['mode']}  ·  {state}\n" +
                                        (f"Confirm {pending[1].label}" if pending else f"{gesture}{amount}"))
             self.overlay.setWindowOpacity(self.settings["opacity"] / 100)
             scale = self.settings["overlay_size"] / 100
@@ -664,7 +867,7 @@ class MainWindow(QMainWindow):
             if landmarks:
                 self.overlay_landmarks.hands = snapshot.hands if snapshot else ()
                 self.overlay_landmarks.update()
-            self.overlay.resize(round(240 * scale), round((166 if landmarks else 80) * scale))
+            self.overlay.resize(round(300 * scale), round((198 if landmarks else 115) * scale))
             area = self.screen().availableGeometry()
             position = self.settings["overlay_position"]
             x = area.left() + 14 if position.endswith("left") else area.right() - self.overlay.width() - 14
@@ -718,6 +921,9 @@ def main():
         return 1
     window = MainWindow(directory)
     app.aboutToQuit.connect(window.cleanup)
+    if args.self_test:
+        window.setAttribute(Qt.WA_DontShowOnScreen)
+        window.keyboard.setAttribute(Qt.WA_DontShowOnScreen)
     window.show()
 
     if args.capture_ui or args.self_test:
@@ -728,11 +934,9 @@ def main():
                     for title, _ in NAVIGATION:
                         window.navigate(title)
                         app.processEvents()
-                        if title in {"Dashboard", "Live Tracking", "Gesture Studio", "Automation Studio",
-                                     "Performance Analytics", "Settings", "Virtual Keyboard", "About", "Gesture Library"}:
-                            filename = args.capture_ui / f"{title.lower().replace(' ', '-')}.png"
-                            if not window.grab().save(str(filename)):
-                                raise OSError(f"Unable to save {title} screenshot.")
+                        filename = args.capture_ui / f"{title.lower().replace(' ', '-')}.png"
+                        if not window.grab().save(str(filename)):
+                            raise OSError(f"Unable to save {title} screenshot.")
                     window.navigate("Dashboard")
                     original = window.settings["theme"]
                     window.settings["theme"] = "Light"

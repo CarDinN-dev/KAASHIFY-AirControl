@@ -78,6 +78,24 @@ def evaluate(model):
     return positives, len(examples), false_hits, len(backgrounds)
 
 
+def conflicts(name, model, profile):
+    from .gestures import Hand
+    warnings = []
+    for other, saved in profile["models"].items():
+        if other != name and saved["kind"] == model["kind"] and any(
+                score(saved, example) >= saved["threshold"] for example in model["examples"]):
+            warnings.append(f"similar to {other}")
+    if model["kind"] == "Static":
+        poses = set()
+        for sample in model["examples"]:
+            frame = sample[0]
+            points = tuple(frame[i:i+3] for i in range(0, 63, 3))
+            poses.add(Hand("Right", 1, points, 1).pose())
+        for pose in sorted(poses - {"Neutral"}):
+            warnings.append(f"{pose} can overlap a built-in gesture")
+    return warnings
+
+
 class Recognition:
     def __init__(self):
         self.reset()
@@ -87,11 +105,17 @@ class Recognition:
         self.candidate = None
         self.since = self.cooldown = 0.0
         self.latched = False
+        self.scores = {}
+        self.side = None
 
     def update(self, hand, now, models):
         if not models or hand is None:
             self.reset()
             return None
+        if self.side != hand.side:
+            self.reset()
+            self.side = hand.side
+        self.scores = {}
         self.motion.append((now, hand))
         self.motion = [(stamp, item) for stamp, item in self.motion if now - stamp < 1.20][-100:]
         static = prepare([features(hand, hand.center)], "Static")
@@ -105,6 +129,7 @@ class Recognition:
             sample = static if model["kind"] == "Static" else dynamic
             if sample is not None:
                 confidence = score(model, sample)
+                self.scores[name] = confidence
                 if confidence >= model["threshold"] and confidence > best_confidence:
                     best, best_confidence = name, confidence
         if best != self.candidate:

@@ -13,6 +13,10 @@ Control your Windows desktop with a webcam. Point to move the cursor, pinch to d
 
 ![KAASHIFY AirControl dashboard with Desktop mode, camera status and window controls](docs/screenshots/dashboard.png)
 
+## Local development version 1.2.0
+
+The download links above still refer to the published 1.1.0 release. In the local build, start on **Practice** for simulated desktop control. See the [updated guide](USER_GUIDE.md) for calibration, advanced window controls and gesture sequences.
+
 ## Get started
 
 1. **Install 1.1.0** using the [Windows installer](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/KAASHIFY-AirControl-Setup.exe). Select the optional desktop shortcut or launch **KAASHIFY AirControl** from Start. For portable use, extract the **whole ZIP** and open `KAASHIFY-AirControl.exe` beside its `_internal` folder.

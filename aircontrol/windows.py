@@ -6,7 +6,6 @@ from pathlib import Path
 import os
 import subprocess
 import sys
-from time import sleep
 import winreg
 
 from .gestures import clamp
@@ -121,7 +120,7 @@ class Windows:
         self.is_minimized = bind(self.user, "IsIconic", w.BOOL, w.HWND)
         self.post_message = bind(self.user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
         self.last_minimized = None
-        self.grabbed = None
+        self.grabbed = self.undo = None
         self.style = bind(self.user, "GetWindowLongW", w.LONG, w.HWND, c.c_int)
         self.get_placement = bind(self.user, "GetWindowPlacement", w.BOOL, w.HWND, c.POINTER(Placement))
         self.set_placement = bind(self.user, "SetWindowPlacement", w.BOOL, w.HWND, c.POINTER(Placement))
@@ -227,6 +226,52 @@ class Windows:
                 self.set_placement(handle, c.byref(small))
         return True
 
+    def destination(self, right):
+        handle = self.grabbed[0] if self.grabbed else self.foreground()
+        neighbor = self._neighbor(self.monitor_from_window(handle, 0), right)
+        return self._monitors().get(neighbor, ("No display",))[0]
+
+    def arrange(self, x, y, scale, layout=None):
+        if not self.grabbed:
+            return False
+        handle, owner, original, monitor = self.grabbed
+        if (not self.is_window(handle) or self._window_owner(handle) != owner
+                or self.monitor_from_window(handle, 0) != monitor):
+            self.grabbed = None
+            return False
+        area = self._workspace(monitor)
+        current = Placement(length=c.sizeof(Placement))
+        if not area or not self.get_placement(handle, c.byref(current)) or current.show != SW_NORMAL:
+            return False
+        left, top, width, height = area
+        if layout:
+            columns = 2
+            rows = 2 if layout == "Quarters" else 1
+            x, y = (.25 if x < .5 else .75), (.5 if rows == 1 else .25 if y < .5 else .75)
+            wide, high = width//columns, height//rows
+        else:
+            wide, high = round(width*.35*scale), round(height*.35*scale)
+        current.normal = fit_window(area, wide, high, (round(left+x*width), round(top+y*height)))
+        if not self.set_placement(handle, c.byref(current)):
+            return False
+        if layout:
+            self.undo, self.grabbed = self.grabbed[:3], None
+        return True
+
+    def _undo(self):
+        if not self.undo:
+            return False
+        handle, owner, placement = self.undo
+        if not self.is_window(handle) or self._window_owner(handle) != owner or self.is_minimized(handle):
+            self.undo = None
+            return False
+        if not self.set_placement(handle, c.byref(placement)):
+            return False
+        self.undo = None
+        if self.grabbed and self.grabbed[0] == handle:
+            self.grabbed = None
+        return True
+
     def _place_grabbed(self, name):
         handle, owner, original, source = self.grabbed
         current = Placement(length=c.sizeof(Placement))
@@ -252,6 +297,8 @@ class Windows:
             placement.normal = fit_window(area, rect.right - rect.left, rect.bottom - rect.top)
         if not self.set_placement(handle, c.byref(placement)):
             return False
+        if name != "Restore window":
+            self.undo = handle, owner, original
         self.grabbed = None
         self.focus(handle)
         return True
@@ -308,7 +355,11 @@ class Windows:
             return False
         if self.foreground() != handle or any(self.key_state(vk) & 0x8000 for vk in MODIFIERS.values()):
             return False
+        original = Placement(length=c.sizeof(Placement))
+        owner = self._window_owner(handle)
+        saved = owner and self.get_placement(handle, c.byref(original)) if hasattr(self, "get_placement") else False
         self.shortcut("WIN+SHIFT+RIGHT" if right else "WIN+SHIFT+LEFT")
+        self.undo = (handle, owner, original) if saved else None
         return True
 
     def virtual_bounds(self):
@@ -344,14 +395,8 @@ class Windows:
             self.buttons.discard(button)
 
     def click(self, button):
-        actual = "left" if button == "double" else button
-        self.hold(actual)
-        self.up(actual)
-        if button == "double":
-            # Windows can assign identical timestamps to back-to-back clicks.
-            sleep(.025)
-            self.hold(actual)
-            self.up(actual)
+        self.hold(button)
+        self.up(button)
 
     def scroll(self, value):
         axis, ticks = value
@@ -415,6 +460,8 @@ class Windows:
             self.close_handle(process)
 
     def action(self, name):
+        if name == "Undo window":
+            return self._undo()
         if name == "Restore window":
             return self._place_grabbed(name) if self.grabbed else self._restore_window()
         if name in {"Grab window", "Minimize window", "Move window left", "Move window right"}:
@@ -430,18 +477,16 @@ class Windows:
                                and self.foreground_exe() == "powerpnt.exe")
             self.shortcut("ESC")
             if powerpoint_show:
-                # PowerPoint uses the first Escape to dismiss its laser pointer.
-                sleep(.15)
-                if self.foreground() == handle:
-                    self.shortcut("ESC")
+                # The controller schedules a cancellable second Escape.
+                return "second escape"
         elif name.startswith("Brightness "):
             self._brightness(10 if name == "Brightness up" else -10)
         else:
             self.shortcut(ACTION_KEYS[name])
 
-    def _brightness(self, change):
+    def _brightness(self, change, handle=None, stop=None):
         dxva = c.WinDLL("dxva2", use_last_error=True)
-        monitor = self.monitor_from_window(self.foreground(), 2)
+        monitor = self.monitor_from_window(handle or self.foreground(), 2)
         count = w.DWORD()
         number = bind(dxva, "GetNumberOfPhysicalMonitorsFromHMONITOR", w.BOOL,
                       w.HANDLE, c.POINTER(w.DWORD))
@@ -462,6 +507,8 @@ class Windows:
                 if get(physical.handle, c.byref(low), c.byref(current), c.byref(high)):
                     step = max(1, round((high.value - low.value) * abs(change) / 100))
                     value = min(high.value, max(low.value, current.value + (step if change > 0 else -step)))
+                    if stop and (stop.is_set() or self.foreground() != handle):
+                        return
                     supported |= bool(set_value(physical.handle, value))
         finally:
             destroy(count, monitors)

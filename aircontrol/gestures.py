@@ -69,7 +69,7 @@ class Hand:
         length = sqrt(sum(x * x for x in u) * sum(x * x for x in v))
         return degrees(atan2(sqrt(max(0, length * length - dot * dot)), dot))
 
-    def pose(self, previous=""):
+    def pose(self, previous="", pinch=.27):
         size = self.size
         extended = tuple(
             self.angle(base, pip, tip) > 148 and self.angle(pip, dip, tip) > 143
@@ -90,13 +90,13 @@ class Hand:
         }.get(extended, "Neutral")
         if pose != "Neutral":
             # The thumb can rest on a curled finger during a normal pointing pose.
-            if pose == "Point" and distances[8] < (.39 if previous == "Pinch index" else .27):
+            if pose == "Point" and distances[8] < (pinch+.12 if previous == "Pinch index" else pinch):
                 return "Pinch index"
             return pose
         for index, label in PINCHES.items():
-            if previous == label and distances[index] < .39:
+            if previous == label and distances[index] < (pinch+.12 if index == 8 else .39):
                 return previous
-        if distances[nearest] < .27:
+        if distances[nearest] < (pinch if nearest == 8 else .27):
             return PINCHES[nearest]
         return pose
 
@@ -109,7 +109,7 @@ class OneEuro:
         self.last = self.position = self.raw = None
         self.velocity = (0.0, 0.0)
 
-    def update(self, target, now):
+    def update(self, target, now, smoothing=1.):
         if self.last is None:
             self.position = target
         else:
@@ -118,7 +118,7 @@ class OneEuro:
             raw_velocity = tuple((a - b) / dt for a, b in zip(target, self.raw))
             self.velocity = tuple(a + alpha * (b - a) for a, b in zip(self.velocity, raw_velocity))
             cutoff = 1.15 + 6.5 * sqrt(sum(v * v for v in self.velocity))
-            blend = 1 - exp(-2 * pi * dt * cutoff)
+            blend = 1 - exp(-2 * pi * dt * cutoff / smoothing)
             self.position = tuple(a + blend * (b - a) for a, b in zip(self.position, target))
         self.last, self.raw = now, target
         return self.position
@@ -183,7 +183,7 @@ class GestureEngine:
             power = 1 / settings["acceleration"]
             target = tuple(.5 + (.5 if a >= .5 else -.5) * pow(abs(a - .5) * 2, power)
                            for a in target)
-        return Intent("move", self.filter.update(target, now))
+        return Intent("move", self.filter.update(target, now, settings["smoothing"]))
 
     def _window_gesture(self, lead, other, now, delay):
         pose = self.primary.pose
@@ -300,7 +300,7 @@ class GestureEngine:
         self.last_stamp = now
         delay = settings["confirm_ms"] / 1000
         previous = self.primary.pose
-        pose = lead.pose(previous)
+        pose = lead.pose(previous, settings["pinch_ratio"]) if isinstance(lead, Hand) else lead.pose(previous)
         self.primary.set(pose, now)
         ready = self.primary.ready(now, delay)
         if not self.armed and self.palm_trail:

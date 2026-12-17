@@ -43,3 +43,11 @@ When updating dependencies, edit the `requirements*.in` files and regenerate the
 uv pip compile --no-header --generate-hashes --python .venv/Scripts/python.exe requirements-dev.in -o requirements-dev.txt
 uv pip compile --no-header --generate-hashes --python .venv/Scripts/python.exe requirements.in -c requirements-dev.txt -o requirements.txt
 ```
+
+## Local 1.2.0 verification
+
+Run the full suite with `.venv/Scripts/python.exe -m pytest -q`. The cases in `tests/test_improvements.py` use simulated outputs. To check the packaged executable and archive without changing an existing installation, use `pwsh -File scripts/verify_release.ps1 -PortableOnly`. Add `-Headless` when a native Windows message loop is unavailable. The source and packaged self-tests keep windows hidden and the camera off.
+
+For a signed distribution, pass `-SigningThumbprint` to the build script with the thumbprint of a trusted code-signing certificate in the current user's Personal store. The script signs the application and installer before producing checksums. Without that parameter it produces unsigned local builds. The signing path requires a certificate with a usable private key.
+
+For a live trial, begin in Practice. Check both hands and a range of light levels. Measure click time, missed targets and unexpected actions during relaxed movement. Use a disposable document and spare resizable window for live input. Test the stop shortcut with a drag and delayed macro, then repeat with the camera disconnected. Test mixed-DPI boundaries, a missing destination and undo. Record counts and timings only.

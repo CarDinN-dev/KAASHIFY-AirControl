@@ -20,6 +20,7 @@ DEFAULTS = {
     "low_light": False, "skeleton": True, "overlay": False, "opacity": 80,
     "overlay_position": "Top right", "overlay_size": 100, "overlay_landmarks": False, "theme": "Dark",
     "tray": False, "startup": False, "auto_profiles": False, "window_gestures": False,
+    "pinch_ratio": .27, "smoothing": 1., "advanced_windows": False, "window_layout": "Halves",
     "keyboard_size": 100, "keyboard_position": "Bottom center", "dwell": 0, "gaming_pointer": False,
 }
 DEFAULT_MAPPINGS = {
@@ -137,7 +138,18 @@ def validate_profile(data, imported=False):
         if not isinstance(model, dict):
             raise ValueError("Invalid custom gesture.")
         models[name_value(label)] = validate_model(model)
-    allowed = (*SHORTCUT_GESTURES, *(f"Custom: {label}" for label in models))
+    sequences = data.get("sequences", {})
+    if not isinstance(sequences, dict) or len(sequences) > 5:
+        raise ValueError("Use up to five sequences.")
+    pairs = set()
+    for title, pair in sequences.items():
+        if (name_value(title) != title or not isinstance(pair, list) or len(pair) != 2
+                or not all(isinstance(part, str) and part in models for part in pair)
+                or tuple(pair) in pairs or any(f"Custom: {part}" in raw_bindings for part in pair)):
+            raise ValueError("Use a unique pair of unassigned saved gestures for each sequence.")
+        pairs.add(tuple(pair))
+    allowed = (*SHORTCUT_GESTURES, *(f"Custom: {label}" for label in models),
+               *(f"Sequence: {title}" for title in sequences))
     targets = {*(f"Action: {action}" for action in ACTIONS), *(f"Macro: {label}" for label in macros)}
     bindings = {}
     for trigger, target in raw_bindings.items():
@@ -146,7 +158,35 @@ def validate_profile(data, imported=False):
         bindings[trigger] = target
     return {"name": name, "mode": data["mode"], "enabled": data.get("enabled") is True and not imported,
             "foreground": "" if imported else foreground_value(data.get("foreground", "")),
-            "macros": macros, "models": models, "bindings": bindings}
+            "macros": macros, "models": models, "bindings": bindings, "sequences": sequences}
+
+
+def without_samples(profile):
+    return {**profile, "models": {}, "sequences": {},
+            "bindings": {k: v for k, v in profile["bindings"].items() if k in SHORTCUT_GESTURES}}
+
+
+RANGES = {"camera": (0, 15), "fps": (15, 60), "confidence": (.5, .99), "confirm_ms": (50, 400),
+          "drag_ms": (250, 1500), "scroll_speed": (.4, 2.5), "acceleration": (.55, 2.2),
+          "opacity": (35, 100), "overlay_size": (75, 140), "keyboard_size": (75, 130),
+          "dwell": (0, 2000), "pinch_ratio": (.15, .4), "smoothing": (.5, 2.)}
+CHOICES = {"mode": MODES, "dominant": ("Right", "Left"), "resolution": ("640 × 480", "1280 × 720"),
+           "theme": ("Dark", "Light"), "window_layout": ("Halves", "Quarters"),
+           "overlay_position": ("Top right", "Top left", "Bottom right", "Bottom left"),
+           "keyboard_position": ("Bottom center", "Top center", "Bottom left", "Bottom right")}
+
+
+def valid_setting(key, value):
+    if key == "bounds":
+        return (isinstance(value, list) and len(value) == 4 and
+                all(type(v) in (int, float) and 0 <= v <= 1 for v in value)
+                and min(value[2]-value[0], value[3]-value[1]) >= .18)
+    if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]):
+        return False
+    if key in RANGES:
+        low, high = RANGES[key]
+        return low <= value <= high
+    return value in CHOICES[key] if key in CHOICES else not isinstance(value, str) or len(value) <= 128
 
 
 class Store:
@@ -154,7 +194,11 @@ class Store:
         filename = Path(filename)
         filename.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(filename)
+        self.recovered = []
         self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS recovery (source TEXT, key TEXT, original BLOB);
+            CREATE TABLE IF NOT EXISTS calibration (profile TEXT, camera INTEGER, data TEXT,
+                                                   PRIMARY KEY(profile, camera));
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS profiles (name TEXT PRIMARY KEY, data TEXT NOT NULL);
         """)
@@ -166,18 +210,63 @@ class Store:
         result = DEFAULTS.copy()
         for key, value in self.db.execute("SELECT key, value FROM settings"):
             if key in result:
-                result[key] = json.loads(value)
+                try:
+                    decoded = json.loads(value)
+                    if not valid_setting(key, decoded):
+                        raise ValueError
+                    result[key] = decoded
+                except (ValueError, TypeError, RecursionError):
+                    self.recover("setting", key, value)
+                    self.put_setting(key, DEFAULTS[key])
+        result["drag_ms"] = max(result["drag_ms"], result["confirm_ms"] + 100)
+        if result["dwell"]:
+            result["dwell"] = max(result["dwell"], 350)
         return result
 
+    def recover(self, source, key, raw):
+        with self.db:
+            self.db.execute("INSERT INTO recovery VALUES (?,?,?)", (source, key, raw))
+        self.recovered.append(f"{source} {key}")
+
+    def calibration(self, name, camera):
+        row = self.db.execute("SELECT data FROM calibration WHERE profile=? AND camera=?", (name, camera)).fetchone()
+        if row:
+            try:
+                values = json.loads(row[0])
+                if isinstance(values, dict) and all(k in {"bounds", "pinch_ratio", "smoothing", "acceleration"}
+                                                    and valid_setting(k, v) for k, v in values.items()):
+                    return values
+            except (TypeError, ValueError, RecursionError):
+                pass
+            self.recover("calibration", name, row[0])
+            self.save_calibration(name, camera, {})
+        return {}
+
+    def save_calibration(self, name, camera, values):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO calibration VALUES (?,?,?)", (name, camera, json.dumps(values)))
+
     def put_setting(self, key, value):
-        if key not in DEFAULTS:
-            raise ValueError("Unknown setting.")
+        if not valid_setting(key, value):
+            raise ValueError(f"Invalid setting {key}.")
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, json.dumps(value)))
 
     def profiles(self):
-        return {name: validate_profile(json.loads(data))
-                for name, data in self.db.execute("SELECT name, data FROM profiles ORDER BY name COLLATE NOCASE")}
+        profiles = {}
+        for name, data in self.db.execute("SELECT name, data FROM profiles ORDER BY name COLLATE NOCASE").fetchall():
+            try:
+                profile = validate_profile(json.loads(data))
+                if profile["name"] != name:
+                    raise ValueError
+                profiles[name] = profile
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                self.recover("profile", name, data)
+                if name in MODES:
+                    profiles[name] = self.save({**default_profile(name), "enabled": False})
+                else:
+                    self.delete(name)
+        return profiles
 
     def save(self, profile):
         profile = validate_profile(profile)
@@ -193,6 +282,7 @@ class Store:
             raise ValueError("The six default profiles cannot be deleted.")
         with self.db:
             self.db.execute("DELETE FROM profiles WHERE name = ?", (name,))
+            self.db.execute("DELETE FROM calibration WHERE profile=?", (name,))
 
     def import_file(self, filename):
         with Path(filename).open("rb") as handle:

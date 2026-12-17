@@ -107,7 +107,7 @@ class Replay:
                     if controller.commands.last != value:
                         raise RuntimeError(controller.notice or f"The confirmed command {value} did not run.")
                     return
-                if controller.commands.last == value:
+                if controller.commands.last == value and not controller.commands.steps:
                     if confirm:
                         raise RuntimeError(f"{value} ran without confirmation.")
                     return

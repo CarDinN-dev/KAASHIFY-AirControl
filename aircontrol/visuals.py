@@ -13,12 +13,12 @@ from .gestures import EDGES
 ASSETS = Path(__file__).with_name("assets")
 
 DARK = {
-    "base": "#10131c", "side": "#151925", "panel": "#1a2030", "border": "#2c3549",
+    "base": "#10131c", "side": "#151925", "panel": "#1a2030", "border": "#637392",
     "ink": "#eef2fc", "muted": "#a6b4ce", "accent": "#a4b4ff", "strong": "#c0cbff",
     "button": "#a7b8ff", "button_ink": "#111832", "hover": "#27334c", "track": "#090f19",
 }
 LIGHT = {
-    "base": "#f1f4fb", "side": "#e7ecf8", "panel": "#ffffff", "border": "#c5cee3",
+    "base": "#f1f4fb", "side": "#e7ecf8", "panel": "#ffffff", "border": "#7887a1",
     "ink": "#151f35", "muted": "#485976", "accent": "#344db3", "strong": "#233d9a",
     "button": "#334eb4", "button_ink": "#ffffff", "hover": "#dce5ff", "track": "#e1e8fa",
 }
@@ -45,6 +45,8 @@ def style(theme):
     #State { color: %(accent)s; font-size: 13px; font-weight: 650; }
     QFrame#Card, QFrame#Confirmation { background: %(panel)s; border: 1px solid %(border)s; border-radius: 14px; }
     QFrame#Confirmation { border: 2px solid %(accent)s; }
+    QLabel#Approval { color: %(ink)s; background: %(panel)s; padding: 6px; font-size: 14px; }
+    QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 24px; }
     QListWidget { outline: none; background: %(panel)s; border: 1px solid %(border)s; border-radius: 8px; padding: 4px; }
     QListWidget#NavList { background: transparent; border: none; padding: 0; }
     QListWidget#NavList::item { padding: 4px 8px; font-size: 13px; }
@@ -59,6 +61,7 @@ def style(theme):
     QPushButton:focus, QCheckBox:focus, QLineEdit:focus, QListWidget:focus, QComboBox:focus,
     QSpinBox:focus, QDoubleSpinBox:focus { border: 1px solid %(accent)s; }
     QPushButton[primary="true"] { background: %(button)s; color: %(button_ink)s; font-weight: 650; }
+    QPushButton[primary="true"]:focus { border: 2px solid %(button_ink)s; }
     QPushButton[primary="true"]:hover { background: %(strong)s; }
     QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled { color: %(muted)s; background: %(base)s; }
     QComboBox { padding-right: 23px; }
@@ -121,7 +124,7 @@ class Preview(QWidget):
         self.message = "Camera disabled"
         self.theme = "Dark"
         self.setMinimumHeight(78 if landmarks_only else 164 if artwork else 280)
-        self.setAccessibleName("Hand tracking camera preview")
+        self.setAccessibleName("Hand illustration" if artwork else "Hand tracking camera preview")
 
     def show_snapshot(self, snapshot, skeleton, message, bounds=None):
         if snapshot is None:
@@ -182,6 +185,12 @@ class Preview(QWidget):
             painter.drawImage(target, self.image)
             for hand in self.hands:
                 self.draw_hand(painter, hand.points, target, "#aebaff" if hand.side == "Right" else "#a0f1df")
+                x, y = hand.points[0][:2]
+                tag = QRectF(target.x()+max(0, min(target.width()-55, x*target.width()-27)),
+                             target.y()+max(0, min(target.height()-24, y*target.height())), 55, 24)
+                painter.fillRect(tag, QColor("#10131c"))
+                painter.setPen(QColor("#ffffff"))
+                painter.drawText(tag, Qt.AlignCenter, hand.side)
             if self.bounds:
                 l, t, r, b = self.bounds
                 painter.setPen(QPen(QColor("#ccdeff"), 2, Qt.PenStyle.DashLine))
@@ -221,8 +230,8 @@ class RateChart(QWidget):
                 point = QPointF(region.left() + index * region.width() / 59,
                                 region.bottom() - row[column] / top * region.height())
                 (path.moveTo if index == 0 else path.lineTo)(point)
-            painter.setPen(QPen(QColor(color), 2))
+            painter.setPen(QPen(QColor(color), 2, Qt.PenStyle.DashLine if column else Qt.PenStyle.SolidLine))
             painter.drawPath(path)
         painter.setPen(QColor(p["muted"]))
         painter.drawText(QPointF(region.left(), region.bottom() + 19),
-                         "Camera  /  Inference  ·  FPS" if self.values else "Start tracking to collect a rate history.")
+                         "Camera (solid)  /  Inference (dashed)  ·  FPS" if self.values else "Start tracking to collect a rate history.")

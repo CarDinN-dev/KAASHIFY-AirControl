@@ -286,6 +286,8 @@ def test_record_train_assign_and_save(window, monkeypatch, kind):
     for _ in range(3):
         window.start_capture(False)
         assert window.controller.state is State.TRAINING
+        ready = Hand("Right", .99, hand_points("Point"))
+        window.train_frame(None, ready, None, window.waiting + 2, True)
         start, end = (window.capture[key] for key in ("start", "end"))
         for index in range(16):
             points = tuple((x + index * .01, y, z) for x, y, z in hand_points("Point"))
@@ -304,11 +306,12 @@ def test_calibration_fits_range_and_can_restore_default(window, monkeypatch):
     monkeypatch.setattr(window, "start_camera", lambda: True)
     window.start_calibration()
     assert window.controller.state is State.TRAINING
+    window.train_frame(None, Pose("Point"), None, window.waiting + 3, True)
     deadline, points = window.calibration
     for index in range(20):
         point = (.25 + .024 * index, .20 + .026 * index, 0)
         window.train_frame(None, Pose("Point", points=(point,) * 21), None, deadline - 1, True)
-    assert len(points) == 20
+    assert len(points) == 21
     window.train_frame(None, None, None, deadline + .01, False)
     assert window.settings["bounds"] != DEFAULTS["bounds"]
     window.reset_calibration()
@@ -351,8 +354,9 @@ def test_windows_chord_actions_route_to_supported_keys(action):
 @pytest.mark.parametrize(("still_showing", "expected"), [(True, ["ESC", "ESC"]), (False, ["ESC"])])
 def test_end_presentation_turns_laser_off_then_exits_only_its_slide_show(monkeypatch, still_showing, expected):
     output = Windows.__new__(Windows)
-    handles = iter((11, 11 if still_showing else 22))
-    output.foreground = lambda: next(handles)
+    output.foreground = lambda: 11
+    output.release = lambda: True
+    output._window_owner = lambda h: (1, 2)
     output.foreground_exe = lambda: "powerpnt.exe"
 
     def window_class(handle, buffer, length):
@@ -362,8 +366,12 @@ def test_end_presentation_turns_laser_off_then_exits_only_its_slide_show(monkeyp
     output.window_class = window_class
     keys = []
     output.shortcut = keys.append
-    monkeypatch.setattr("aircontrol.windows.sleep", lambda seconds: None)
-    output.action("End presentation")
+    commands = Commands(output)
+    commands.request("Off-hand fist", default_profile("Presentation"), 1)
+    commands.step(1, 1)
+    assert keys == ["ESC"]
+    output.foreground = lambda: 11 if still_showing else 22
+    commands.step(1.16, 1.16)
     assert keys == expected
 
 

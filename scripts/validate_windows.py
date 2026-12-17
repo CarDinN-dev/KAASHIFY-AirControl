@@ -68,7 +68,12 @@ def check_mouse(output):
             raise RuntimeError("Could not focus the temporary mouse test window.")
         move(75, 80)
         for button in ("left", "right", "middle", "double"):
-            output.click(button)
+            if button == "double":
+                output.click("left")
+                QTest.qWait(25)
+                output.click("left")
+            else:
+                output.click(button)
             QTest.qWait(80)
         move(130, 100)
         output.hold("left")

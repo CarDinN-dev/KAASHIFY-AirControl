@@ -1,5 +1,12 @@
 # KAASHIFY AirControl · Changelog
 
+## 1.2.0 · local build
+
+- Added isolated Practice, live dashboard landmarks, guidance, calibration by profile and camera, and optional advanced window controls.
+- Added custom gesture sequences, sample review, conflict checks and export without samples.
+- Made delayed inputs cancellable, checked their targets, improved confirmation contrast and synchronized profile displays.
+- Added local draft retention, timing guardrails, latency percentiles, keyboard dwell feedback and recovery for malformed database rows.
+
 ## 1.1.0
 
 - Hold a fist to shrink the active window and keep it usable. Throw sideways to maximize it on the next display, or flick up to restore it on the current display.

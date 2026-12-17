@@ -12,14 +12,16 @@ from PySide6.QtWidgets import (
 )
 
 from . import BYLINE, COPYRIGHT, PRODUCT, TAGLINE, VERSION
-from .gestures import SHORTCUT_GESTURES
-from .profiles import MODES, MOUSE_ACTIONS, foreground_value, name_value, validate_step
+from .gestures import Hand, SHORTCUT_GESTURES
+from .control import Controller, State
+from .practice import Practice
+from .profiles import DEFAULTS, MODES, MOUSE_ACTIONS, foreground_value, name_value, validate_step
 from .visuals import ASSETS, Preview, RateChart, card, label
 from .windows import ACTIONS
 
 
 NAVIGATION = (
-    ("Dashboard", "⌂"), ("Live Tracking", "◎"), ("Gesture Library", "◇"), ("Gesture Studio", "✦"),
+    ("Dashboard", "⌂"), ("Practice", "◉"), ("Live Tracking", "◎"), ("Gesture Library", "◇"), ("Gesture Studio", "✦"),
     ("Windows Controls", "⊞"), ("Automation Studio", "≡"), ("Application Profiles", "▤"),
     ("Virtual Keyboard", "⌨"), ("Camera Calibration", "◉"), ("Performance Analytics", "∿"),
     ("Settings", "⚙"), ("Privacy and Security", "◈"), ("About", "ⓘ"),
@@ -101,7 +103,7 @@ class Page(QWidget):
             frame, layout = card()
             layout.addWidget(label(title, "Caption"))
             value = label("—", "Metric", wrap=title in {"Gesture", "Last action"})
-            value.setAccessibleName(title)
+            value.setAccessibleName(title + " · waiting")
             layout.addWidget(value)
             self.metrics[title] = value
             grid.addWidget(frame, index // 3, index % 3)
@@ -114,10 +116,11 @@ class Page(QWidget):
         welcome.setSpacing(8)
         self.metrics["Dashboard state"] = label("CAMERA OFF", "State")
         welcome.addWidget(self.metrics["Dashboard state"])
-        welcome.addWidget(label(TAGLINE, "HeroTitle", True))
-        welcome.addWidget(label("Point to move the cursor, pinch to click, and use your other hand for shortcuts.",
-                                "Muted", True))
-        self.hero_button = button("Start camera", self.app.toggle_camera, True)
+        self.headline = label("Ready to practice?", "HeroTitle", True)
+        welcome.addWidget(self.headline)
+        self.guidance = label("", "Muted", True)
+        welcome.addWidget(self.guidance)
+        self.hero_button = button("Practice safely", lambda: self.app.navigate("Practice"), True)
         welcome.addLayout(row(self.hero_button, button("View gestures", lambda: self.app.navigate("Gesture Library"))))
         columns.addLayout(welcome, 3)
         self.artwork = Preview(True)
@@ -125,6 +128,8 @@ class Page(QWidget):
         columns.addWidget(self.artwork, 2)
         hero.addLayout(columns)
         self.metric_cards(("Camera FPS", "Inference FPS", "Input latency"))
+        self.history = label("", "State", True)
+        self.layout.addWidget(self.history)
         controls = self.add_card("Quick controls")
         controls.addLayout(row(button("Camera calibration", lambda: self.app.navigate("Camera Calibration")),
                                button("Choose profile", lambda: self.app.navigate("Application Profiles")),
@@ -138,9 +143,32 @@ class Page(QWidget):
         controls_row.setContentsMargins(0, 4, 0, 0)
         self.window_controls.setLayout(controls_row)
         controls.addWidget(self.window_controls)
+        quick = QFormLayout()
+        quick.addRow("Dominant hand", self.setting_widget("dominant", choices=("Right", "Left")))
+        self.sensitivity = self.setting_widget("acceleration", arguments=(.55, 2.2, .05))
+        quick.addRow("Pointer sensitivity", self.sensitivity)
+        controls.addLayout(quick)
+        controls.addWidget(self.setting_widget("precision", "Precision pointer"))
         self.note(f"Press {self.app.hotkey_name} to pause commands and release held input." if self.app.hotkey
                   else "Activation requires a global emergency shortcut. Close any app using it and restart AirControl.")
         self.layout.addWidget(label(f"{BYLINE}   ·   {COPYRIGHT}", "Caption", True))
+
+    def practice(self):
+        self.note("Practice only · Desktop commands, macros and keyboard output are blocked. Start the camera, then hold an open palm.")
+        self.practice_board = Practice()
+        self.simulator = Controller(self.practice_board)
+        self.simulator.state_to(State.ACTIVE)
+        self.layout.addWidget(self.practice_board)
+        self.feedback = label(self.practice_board.message, "State", True)
+        self.guidance = label("", "Muted", True)
+        self.layout.addWidget(self.feedback)
+        self.layout.addWidget(self.guidance)
+        self.layout.addLayout(row(button("Reset targets", self.practice_board.reset),
+                                  button("Calibrate", lambda: self.app.navigate("Camera Calibration")),
+                                  button("Finish practice", lambda: self.app.navigate("Dashboard"), True)))
+        self.note("In Desktop mode, hold a fist to grab. Flick an open palm sideways to throw or up to restore. "
+                  "Try saved gestures here to see match scores. Leave Practice and activate commands separately.")
+        self.tracking_view("Hand position", 170)
 
     def tracking_view(self, title, height=280):
         layout = self.add_card(title)
@@ -150,7 +178,9 @@ class Page(QWidget):
         layout.addWidget(self.preview)
 
     def live_tracking(self):
-        self.tracking_view("Camera preview", 320)
+        self.guidance = label("", "State", True)
+        self.layout.addWidget(self.guidance)
+        self.tracking_view("Camera preview", 280)
         self.layout.addLayout(row(button("Start / stop camera", self.app.toggle_camera),
                                   self.setting_widget("skeleton", "Show landmark skeleton")))
         self.metric_cards(("Gesture", "Handedness confidence", "Last action",
@@ -170,35 +200,53 @@ class Page(QWidget):
             ("Off-hand palm", "Hold while pointing for precision. Swipe for profile shortcuts."),
             ("Both palms", "Spread or close to zoom. Move both sideways or up to snap or maximize in Desktop mode."),
         )
+        current = self.add_card(f"{self.app.profile['name']} bindings")
+        mappings = self.app.profile["bindings"]
+        enabled = self.app.profile["enabled"]
+        def availability(name):
+            if not enabled:
+                return " (disabled)"
+            if name in SHORTCUT_GESTURES and (not self.app.settings["two_hands"] or self.app.profile["mode"] == "Accessibility"):
+                return " (unavailable)"
+            return ""
+        current.addWidget(label("\n".join(f"{name} → {action.split(': ', 1)[1]}{availability(name)}"
+                                          for name, action in mappings.items()) or "No gesture bindings yet.", wrap=True))
+        current.addLayout(row(button("Practice", lambda: self.app.navigate("Practice"), True),
+                              button("Edit bindings", lambda: self.app.navigate("Windows Controls"))))
+        if self.app.profile["mode"] == "Gaming" and not self.app.settings["gaming_pointer"]:
+            self.note("Pointer off in Gaming. Enable it in Settings.")
+        if self.app.profile["mode"] == "Accessibility":
+            self.note("Accessibility uses pointing and index pinch. Secondary clicks and scrolling are off.")
         section = self.add_card("Pointer and navigation")
         for title, description in entries:
             section.addWidget(label(title, "State"))
             section.addWidget(label(description, "Muted", True))
-        current = self.add_card(f"{self.app.profile['name']} bindings")
-        mappings = self.app.profile["bindings"]
-        current.addWidget(label("\n".join(f"{name}   →   {action.split(': ', 1)[1]}"
-                                           for name, action in mappings.items()) or "No gesture bindings yet.", wrap=True))
-        current.addWidget(button("Edit bindings", lambda: self.app.navigate("Windows Controls")))
 
     def gesture_studio(self):
-        self.note("Record examples with slightly different hand angles. Add background movements to test for mistaken matches.")
-        self.tracking_view("Training preview", 215)
+        self.note("Record at least three examples. Vary the angle and add background movements. Built-in commands take priority over matching poses.")
+        self.tracking_view("Training preview", 180)
+        self.capture_status = label(self.app.lesson_message, "State", True)
+        self.layout.addWidget(self.capture_status)
+        self.layout.addLayout(row(button("Record example", lambda: self.app.start_capture(False), True),
+                                  button("Record background", lambda: self.app.start_capture(True)),
+                                  button("Train and test", self.app.test_lesson)))
         editor = self.add_card("Gesture model")
         names = list(self.app.profile["models"])
-        saved = combo(("(New gesture)", *names))
+        saved = combo(("(New gesture)", *names), self.app.loaded_lesson)
         name = line(self.app.lesson["name"], "Gesture name")
         kind = combo(("Static", "Dynamic"), self.app.lesson["kind"])
         threshold = spin(self.app.lesson["threshold"], .5, .999, .01)
         threshold.setDecimals(3)
+        threshold.setValue(self.app.lesson["threshold"])
         target = combo(("(Unassigned)", *(f"Action: {action}" for action in ACTIONS),
                         *(f"Macro: {name}" for name in self.app.profile["macros"])), self.app.lesson["target"])
-        self.capture_status = label(self.app.lesson_message, "State", True)
         form = QFormLayout()
         for caption, widget in (("Saved gesture", saved), ("Name", name), ("Type", kind),
                                 ("Similarity threshold", threshold), ("Assigned command", target)):
             form.addRow(caption, widget)
         editor.addLayout(form)
-        editor.addWidget(self.capture_status)
+        samples = combo(())
+        samples.setAccessibleName("Recorded samples")
 
         def load(value):
             self.app.load_lesson(value)
@@ -209,21 +257,107 @@ class Page(QWidget):
             self.app.lesson["examples"].clear()
             self.app.lesson["negatives"].clear()
             self.app.lesson_message = "Gesture type changed. Record new samples."
+            self.samples()
 
         saved.currentTextChanged.connect(load)
         name.textChanged.connect(lambda value: self.app.lesson.update(name=value))
         threshold.valueChanged.connect(lambda value: self.app.lesson.update(threshold=value))
         target.currentTextChanged.connect(lambda value: self.app.lesson.update(target=value))
         kind.currentTextChanged.connect(switch_kind)
-        editor.addLayout(row(button("Record example", lambda: self.app.start_capture(False), True),
-                             button("Record background", lambda: self.app.start_capture(True)),
-                             button("Train and test", self.app.test_lesson),
-                             button("Save gesture", self.app.save_lesson)))
+
+        sample_preview = Preview(landmarks_only=True)
+        sample_preview.setAccessibleName("Recorded sample landmarks")
+        sample_preview.theme = self.app.settings["theme"]
+        sample_preview.setFixedHeight(160)
+        sample_preview.hide()
+
+        def show_sample(index):
+            if index < 0 or not samples.currentData():
+                sample_preview.hide()
+                return
+            group, i = samples.currentData()
+            frames = self.app.lesson[group][i]
+            hands = []
+            for frame in frames[::max(1, len(frames)//4)]:
+                points = tuple((.5 + frame[j]*.11 + frame[-2], .76 + frame[j+1]*.27 + frame[-1], 0)
+                               for j in range(0, 63, 3))
+                hands.append(Hand("Right", 1, points))
+            sample_preview.hands = hands
+            sample_preview.show()
+            sample_preview.update()
+
+        samples.currentIndexChanged.connect(show_sample)
+
+        def refresh_samples():
+            samples.clear()
+            for group in ("examples", "negatives"):
+                for i, sample in enumerate(self.app.lesson[group]):
+                    samples.addItem(f"{'Example' if group == 'examples' else 'Background'} {i+1} · {len(sample)} frames", (group, i))
+
+        def remove_sample():
+            if samples.currentData() and not self.app.capture:
+                group, i = samples.currentData()
+                self.app.lesson[group].pop(i)
+                refresh_samples()
+                self.app.lesson_message = self.app.sample_counts() + " · Save to apply."
+
+        def delete_gesture():
+            title = self.app.loaded_lesson
+            if title and QMessageBox.question(self, "Delete gesture", f"Delete {title}, its samples and related sequences?") == QMessageBox.Yes:
+                profile = deepcopy(self.app.profile)
+                del profile["models"][title]
+                profile["bindings"].pop(f"Custom: {title}", None)
+                for key, pair in list(profile["sequences"].items()):
+                    if title in pair:
+                        del profile["sequences"][key]
+                        profile["bindings"].pop(f"Sequence: {key}", None)
+                self.app.save_profile(profile)
+                load("")
+
+        self.samples = refresh_samples
+        refresh_samples()
+        editor.addLayout(row(samples, button("Remove sample", remove_sample)))
+        editor.addWidget(sample_preview)
+        editor.addLayout(row(button("Save gesture", self.app.save_lesson, True),
+                             button("Delete gesture", lambda: self.app.guard(delete_gesture)),
+                             button("Practice", lambda: self.app.navigate("Practice"))))
+        sequences = self.add_card("Gesture sequences")
+        sequences.addWidget(label("Choose two unassigned gestures. Release between them and finish within two seconds. "
+                                   "Assign the sequence in Windows Controls.", wrap=True))
+        first, second = combo(names), combo(names)
+        title = line(hint="Sequence name")
+        form = QFormLayout()
+        form.addRow("First", first)
+        form.addRow("Then", second)
+        form.addRow("Name", title)
+        sequences.addLayout(form)
+        existing = combo(self.app.profile.get("sequences", {}))
+        existing.setAccessibleName("Saved sequences")
+
+        def change_sequence(remove):
+            profile = deepcopy(self.app.profile)
+            if remove:
+                key = existing.currentText()
+                profile["sequences"].pop(key, None)
+                profile["bindings"].pop(f"Sequence: {key}", None)
+            else:
+                key = name_value(title.text())
+                if key in profile["sequences"]:
+                    raise ValueError("Sequence name already in use.")
+                profile["sequences"][key] = [first.currentText(), second.currentText()]
+            self.app.save_profile(profile)
+            self.app.open_page("Gesture Studio")
+
+        for key, pair in self.app.profile.get("sequences", {}).items():
+            sequences.addWidget(label(f"{key} · {pair[0]} → {pair[1]}", wrap=True))
+        sequences.addLayout(row(button("Add sequence", lambda: self.app.guard(lambda: change_sequence(False))),
+                                existing, button("Delete sequence", lambda: self.app.guard(lambda: change_sequence(True)))))
 
     def windows_controls(self):
         self.note("Assign recognized shortcuts in the active profile. Locking and screenshots require confirmation.")
         box = self.add_card(f"Gesture bindings · {self.app.profile['name']}")
-        triggers = (*SHORTCUT_GESTURES, *(f"Custom: {name}" for name in self.app.profile["models"]))
+        triggers = (*SHORTCUT_GESTURES, *(f"Custom: {name}" for name in self.app.profile["models"]),
+                    *(f"Sequence: {name}" for name in self.app.profile.get("sequences", {})))
         choices = ("(Unassigned)", *(f"Action: {name}" for name in ACTIONS),
                    *(f"Macro: {name}" for name in self.app.profile["macros"]))
         trigger = combo(triggers)
@@ -234,6 +368,7 @@ class Page(QWidget):
         box.addLayout(form)
         existing = QListWidget()
         existing.setMinimumHeight(132)
+        existing.setAccessibleName("Saved gesture bindings")
         box.addWidget(existing)
 
         def selection():
@@ -241,7 +376,9 @@ class Page(QWidget):
 
         def refresh():
             existing.clear()
-            existing.addItems([f"{key}    →    {value}" for key, value in self.app.profile["bindings"].items()])
+            for key, value in self.app.profile["bindings"].items():
+                existing.addItem(f"{key}    →    {value}")
+                existing.item(existing.count()-1).setData(Qt.UserRole, key)
             selection()
 
         def bind():
@@ -254,7 +391,7 @@ class Page(QWidget):
             refresh()
 
         trigger.currentTextChanged.connect(selection)
-        existing.itemClicked.connect(lambda item: trigger.setCurrentText(item.text().split("    →    ")[0]))
+        existing.currentItemChanged.connect(lambda item, old: trigger.setCurrentText(item.data(Qt.UserRole)) if item else None)
         box.addLayout(row(button("Save binding", lambda: self.app.guard(bind), True)))
         refresh()
 
@@ -285,7 +422,7 @@ class Page(QWidget):
         value_row.layout().setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
         for caption, widget in (("Saved macro", names), ("Name", name), ("Step type", kind),
-                                ("Command", value_row), ("Delay before step", delay), ("Only when app is open", condition)):
+                                ("Command", value_row), ("Delay before step", delay), ("Only when app is in front", condition)):
             form.addRow(caption, widget)
         box.addLayout(form)
         box.addWidget(confirm)
@@ -361,15 +498,40 @@ class Page(QWidget):
             names.setCurrentText(title)
             load(title)
 
+        owner = self.app.profile["name"]
+
+        def stash():
+            self.app.macro_drafts[owner] = (names.currentText(), name.text(), confirm.isChecked(), steps.copy(),
+                                            kind.currentText(), action.currentText(), value.text(), delay.value(),
+                                            condition.text())
+
+        def preview():
+            text = "\n".join(f"+{s['delay']} ms · {s['kind']} · {s['value']} · {s['foreground'] or 'original target'}"
+                             for s in steps)
+            QMessageBox.information(self, "Preview only · no commands sent", text or "Add a step first.")
+
+        self.stash = stash
         kind.currentTextChanged.connect(step_type)
         names.currentTextChanged.connect(load)
         items.currentRowChanged.connect(choose_step)
         step_type()
+        if owner in self.app.macro_drafts:
+            selected, draft, checked, saved_steps, k, a, v, d, c = self.app.macro_drafts[owner]
+            names.setCurrentText(selected)
+            name.setText(draft)
+            confirm.setChecked(checked)
+            steps[:] = saved_steps
+            refresh()
+            kind.setCurrentText(k)
+            action.setCurrentText(a)
+            value.setText(v)
+            delay.setValue(d)
+            condition.setText(c)
         box.addLayout(row(button("Add step", lambda: self.app.guard(edit), True),
                           button("Replace step", lambda: self.app.guard(lambda: edit(True))),
                           button("Up", lambda: move(-1)), button("Down", lambda: move(1)),
                           button("Remove", remove)))
-        box.addLayout(row(button("Save macro", lambda: self.app.guard(save)),
+        box.addLayout(row(button("Save macro", lambda: self.app.guard(save)), button("Preview", preview),
                           button("Assign a gesture", lambda: self.app.navigate("Windows Controls"))))
 
     def application_profiles(self):
@@ -379,6 +541,7 @@ class Page(QWidget):
         foreground = line(self.app.profile["foreground"], "e.g. powerpnt.exe")
         enabled = checkbox("Enable gesture mappings in this profile", self.app.profile["enabled"])
         mode = combo(MODES, self.app.profile["mode"])
+        mode.setEnabled(self.app.profile["name"] not in MODES)
         form = QFormLayout()
         form.addRow("Profile", profiles)
         form.addRow("Operating mode", mode)
@@ -407,11 +570,23 @@ class Page(QWidget):
                 self.app.delete_profile(name)
 
         profiles.currentTextChanged.connect(self.app.select_profile)
+        remove = button("Delete", lambda: self.app.guard(delete))
+        remove.setEnabled(profiles.currentText() not in MODES)
         box.addLayout(row(button("Save profile", lambda: self.app.guard(save), True),
                           button("New profile", lambda: self.app.guard(new)),
-                          button("Delete", lambda: self.app.guard(delete))))
+                          remove))
         box.addLayout(row(button("Import profile", self.app.import_profile),
-                          button("Export profile", self.app.export_profile)))
+                          button("Export profile", lambda: self.app.export_profile()),
+                          button("Export without samples", lambda: self.app.export_profile(True))))
+        review = self.add_card("Profile review")
+        profile = self.app.profile
+        details = [f"{key} → {value}" for key, value in profile["bindings"].items()]
+        for key, macro in profile["macros"].items():
+            details.append(f"{key} · {'confirmation required' if macro['confirm'] else 'runs immediately'}")
+            details.extend(f"  +{s['delay']} ms · {s['kind']} · {s['value']} · {s['foreground'] or 'original target'}"
+                           for s in macro["steps"])
+        details += [f"{k} · {len(m['examples'])} examples, {len(m['negatives'])} background" for k, m in profile["models"].items()]
+        review.addWidget(label("\n".join(details) or "No assigned commands or samples.", wrap=True))
 
     def virtual_keyboard(self):
         self.note("Place the cursor in the target application first. The floating keyboard sends keys to the foreground window.")
@@ -421,7 +596,7 @@ class Page(QWidget):
         form.addRow("Keyboard size", self.setting_widget("keyboard_size", arguments=(75, 130, 5, " %")))
         form.addRow("Position", self.setting_widget("keyboard_position",
                                                     choices=("Bottom center", "Top center", "Bottom left", "Bottom right")))
-        form.addRow("Dwell time (0 = off)", self.setting_widget("dwell", arguments=(0, 2000, 100, " ms")))
+        form.addRow("Dwell (off or ≥350 ms)", self.setting_widget("dwell", arguments=(0, 2000, 100, " ms")))
         box.addLayout(form)
         box.addLayout(row(button("Show / hide keyboard", self.app.toggle_keyboard, True)))
 
@@ -437,12 +612,18 @@ class Page(QWidget):
         box.addLayout(form)
         box.addWidget(self.setting_widget("low_light", "Enhance low-light contrast"))
         box.addWidget(self.setting_widget("adaptive", "Adapt processing resolution"))
-        box.addLayout(row(button("Calibrate for 4 seconds", self.app.start_calibration, True),
-                          button("Restore default range", self.app.reset_calibration)))
+        box.addLayout(row(button("Calibrate for 4 seconds", lambda: self.app.start_calibration(), True),
+                          button("Learn pinch", lambda: self.app.start_calibration(True)),
+                          button("Reset", self.app.reset_calibration)))
+        self.note("Learn pinch · hold thumb and index together for two seconds. Your range and sensitivity are saved for this profile and camera.")
+        self.recommend = button("Apply suggested sensitivity and smoothing", self.app.apply_recommendation)
+        box.addWidget(self.recommend)
 
     def performance_analytics(self):
         self.metric_cards(("Camera FPS", "Inference FPS", "Processing time", "Pipeline age",
                            "Input latency", "Dropped frames"))
+        self.metric_cards(("p50 / p95",))
+        self.note("Last 300 input calls, in milliseconds. Pose confirmation adds a separate delay.")
         box = self.add_card("Rates over time")
         self.chart = RateChart()
         self.chart.theme = self.app.settings["theme"]
@@ -459,8 +640,18 @@ class Page(QWidget):
             widget.toggled.connect(lambda value: self.app.set_setting(key, value))
         else:
             widget = spin(current, *arguments)
+            if key == "dwell":
+                widget.setSpecialValueText("Off")
+                widget.setSingleStep(350)
             widget.setKeyboardTracking(False)
-            widget.valueChanged.connect(lambda value: self.app.set_setting(key, value))
+            def changed(value):
+                self.app.set_setting(key, value)
+                widget.blockSignals(True)
+                widget.setValue(self.app.settings[key])
+                widget.blockSignals(False)
+                if key == "confirm_ms":
+                    self.drag.setMinimum(max(250, value + 100))
+            widget.valueChanged.connect(changed)
         return widget
 
     def settings(self):
@@ -472,14 +663,27 @@ class Page(QWidget):
             ("Confirmation time", "confirm_ms", (), (50, 400, 10, " ms")),
             ("Drag threshold", "drag_ms", (), (250, 1500, 25, " ms")),
             ("Pointer acceleration", "acceleration", (), (.55, 2.2, .05)),
+            ("Smoothing", "smoothing", (), (.5, 2., .05)),
+            ("Index pinch ratio", "pinch_ratio", (), (.15, .40, .01)),
             ("Scroll sensitivity", "scroll_speed", (), (.4, 2.5, .1)),
         ):
-            form.addRow(caption, self.setting_widget(key, choices=choices, arguments=spec))
+            item = self.setting_widget(key, choices=choices, arguments=spec)
+            if key == "drag_ms":
+                self.drag = item
+                item.setMinimum(max(250, self.app.settings["confirm_ms"] + 100))
+            form.addRow(caption, item)
         tracking.addLayout(form)
         for key, text in (("two_hands", "Enable two-hand shortcuts"), ("precision", "Always use precision pointer mode"),
                           ("gaming_pointer", "Enable gesture pointer in Gaming mode"),
                           ("skeleton", "Show live tracking skeleton")):
             tracking.addWidget(self.setting_widget(key, text))
+        def reset(keys):
+            for key in keys.split():
+                self.app.set_setting(key, DEFAULTS[key])
+            self.app.open_page("Settings")
+
+        tracking.addWidget(button("Reset gesture settings", lambda: reset(
+            "dominant confidence confirm_ms drag_ms acceleration smoothing pinch_ratio scroll_speed two_hands precision gaming_pointer skeleton")))
         appearance = self.add_card("Appearance and background operation")
         form = QFormLayout()
         form.addRow("Theme", self.setting_widget("theme", choices=("Dark", "Light")))
@@ -493,6 +697,16 @@ class Page(QWidget):
                           ("startup", "Start with Windows")):
             appearance.addWidget(self.setting_widget(key, text))
 
+        appearance.addWidget(button("Reset appearance", lambda: reset(
+            "theme opacity overlay_size overlay_position overlay overlay_landmarks")))
+        windows = self.add_card("Advanced window controls")
+        windows.addWidget(self.setting_widget("advanced_windows", "Move and resize grabbed windows · preview throws"))
+        form = QFormLayout()
+        form.addRow("Edge layout", self.setting_widget("window_layout", choices=("Halves", "Quarters")))
+        windows.addLayout(form)
+        windows.addWidget(label("Desktop only. Enable Window gestures on the Dashboard. Move a held fist, "
+                                "spread two fists to resize, or open at an edge to snap. Hold a V with the other hand in a fist to undo.", wrap=True))
+
     def privacy_and_security(self):
         security = self.add_card("Camera and control")
         security.addWidget(label("AirControl processes camera frames in memory on this PC. It stores settings and derived training landmarks in a local SQLite database.", wrap=True))
@@ -501,7 +715,7 @@ class Page(QWidget):
                                button("Stop camera and commands", self.app.stop_all)))
         data = self.add_card("Local profiles")
         data.addWidget(label(str(self.app.data_directory), "Muted", True))
-        data.addWidget(label("Imported profiles keep commands disabled until you review and enable them. Review their bindings and macro steps in the profile editors.", wrap=True))
+        data.addWidget(label("Imports disable profile bindings and window gestures. After activation, built-in pointer controls can still click. Review macros before enabling mappings.", wrap=True))
         data.addWidget(label(f"Global emergency stop  ·  {self.app.hotkey_name}", "State"))
 
     def about(self):
@@ -517,6 +731,7 @@ class Page(QWidget):
         box.addWidget(label(TAGLINE, "HeroTitle"))
         box.addWidget(label(f"Version {VERSION}  ·  Windows x64", "State"))
         box.addWidget(label(f"{BYLINE}   ·   {COPYRIGHT}", "Muted", True))
+        box.addLayout(row(button("User guide", self.app.open_guide), button("Copy diagnostics", self.app.copy_diagnostics)))
         legal = self.add_card("Legal information")
         legal.addWidget(label("Original code under Apache License 2.0. This application uses Qt and Qt for Python under LGPL v3.", wrap=True))
         legal.addLayout(row(button("Open third-party notices", self.app.open_notices)))
