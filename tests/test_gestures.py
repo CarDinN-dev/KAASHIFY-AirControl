@@ -309,6 +309,45 @@ def test_two_palms_spread_and_swipe_gestures():
     assert Intent("shortcut", "Swipe left") in out
 
 
+@pytest.mark.parametrize("fps", [15, 30, 60])
+def test_small_balanced_zoom_and_reverse(fps):
+    engine = GestureEngine()
+    arm(engine)
+    events = []
+    for i in range(3*fps):
+        t = i/fps
+        gap = .32 + .12 * max(0, min(1, (t-.8)*2, (2.5-t)*2))
+        events.extend(window_pose(engine, 1.2+t, center=(.5+gap/2, .5),
+                                  other=Pose("Palm", "Left", center=(.5-gap/2, .5))))
+    assert events == [Intent("shortcut", "Hands apart"), Intent("shortcut", "Hands together")]
+
+
+def test_one_moving_palm_and_two_fists_do_not_zoom_or_grab():
+    engine = GestureEngine()
+    arm(engine)
+    for i in range(30):
+        assert not window_pose(engine, 1.2+i/30, center=(.62+i*.004, .5),
+                               other=Pose("Palm", "Left", center=(.34, .5)))
+    for i in range(30):
+        other = Pose("Fist", "Left") if i < 16 else None
+        assert not window_pose(engine, 2.2+i/30, "Fist", other=other)
+    for i in range(8):
+        assert not window_pose(engine, 3.2+i/30, "Palm")
+    result = [ev for i in range(20) for ev in window_pose(engine, 3.5+i/30, "Fist")]
+    assert result == [Intent("window", "Grab window")]
+
+
+def test_moving_palm_after_drag_drops_without_throwing():
+    engine = GestureEngine()
+    arm(engine)
+    for i in range(20):
+        window_pose(engine, 1.2+i/30, "Pinch index")
+    assert engine.dragging
+    events = [ev for i in range(7)
+              for ev in window_pose(engine, 1.9+i/30, "Palm", (.35+i*.04, .5))]
+    assert events == [Intent("release")]
+
+
 def test_filter_reduces_stationary_jitter_without_pinching_range():
     smooth = OneEuro()
     raw = [(.5 + .006 * (-1)**i, .5) for i in range(60)]

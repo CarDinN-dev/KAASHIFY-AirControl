@@ -195,9 +195,13 @@ class GestureEngine:
         while trail and now - trail[0][2] > .28:
             trail.popleft()
         if pose == "Fist":
+            # A second hand can disappear briefly as the palms overlap. Do not
+            # turn that same two-hand clench into a grab when tracking returns.
+            if other is not None:
+                self.primary.fired = True
             if not self.fist_latched or other is not None:
                 trail.clear()
-            grab = not self.fist_latched and self.primary.ready(now, max(.28, delay))
+            grab = not self.primary.fired and not self.fist_latched and self.primary.ready(now, max(.28, delay))
             if grab:
                 self.fist_latched = True
             # Keep the start of a throw even if the fingers open near its end.
@@ -260,19 +264,28 @@ class GestureEngine:
         if paired and pose == "Palm" and self.primary.pose == "Palm":
             a, b = lead.center, other.center
             current = (dist(a, b), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, now)
-            if self.pair_origin is None or now - self.pair_origin[3] > 1.0:
+            # Start a reverse gesture at the settled position, not halfway through
+            # the previous spread. A long single movement should zoom only once.
+            if self.pair_origin is None or now < self.cooldown:
                 self.pair_origin = current
             gap, x, y = (a - b for a, b in zip(current[:3], self.pair_origin[:3]))
             gesture = ""
-            if abs(gap) > .13:
+            # Small symmetric spreads move both palms in opposite directions.
+            # Keep the larger threshold if one hand drifts or both pan together.
+            symmetric = 3 * max(abs(x), abs(y)) < abs(gap)
+            if abs(gap) > (.09 if symmetric else .13):
                 gesture = "Hands apart" if gap > 0 else "Hands together"
             elif abs(x) > .16:
                 gesture = "Hands right" if x > 0 else "Hands left"
             elif y < -.15:
                 gesture = "Hands up"
-            if gesture and self.primary.ready(now, delay) and now >= self.cooldown:
+            if (gesture and self.primary.ready(now, delay) and self.secondary.ready(now, delay)
+                    and now >= self.cooldown):
                 self.cooldown, self.pair_origin = now + .55, current
                 return [Intent("shortcut", gesture)]
+            age = now - self.pair_origin[3]
+            if age > 1.5 or (age > 1.0 and abs(gap) < .035):
+                self.pair_origin = current
             return []
         self.pair_origin = None
         if pose == "Palm" and now >= self.cooldown:
@@ -331,6 +344,8 @@ class GestureEngine:
         if previous == "Pinch index" and pose != previous:
             if self.dragging:
                 output.append(Intent("release"))
+                # Opening the pinch while still moving must not throw the window.
+                self.cooldown = max(self.cooldown, now + .35)
             elif (self.pinch_started is not None or tap) and opened:
                 output.append(Intent("click", "left"))
             self.dragging, self.pinch_started = False, None

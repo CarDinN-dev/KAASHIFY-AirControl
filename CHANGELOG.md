@@ -1,5 +1,10 @@
 # KAASHIFY AirControl · Changelog
 
+## 1.2.2 · December 17, 2026
+
+- Recognize smaller two-palm spreads and use the settled hand positions for reverse zoom.
+- Keep two-handed clenches from grabbing windows. Suppress accidental window flicks as a drag ends.
+
 ## 1.2.1 · local build
 
 - Count short pinches that finish on the confirmation boundary. Detect fingertip contact with other fingers extended.

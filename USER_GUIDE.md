@@ -1,4 +1,4 @@
-# KAASHIFY AirControl 1.2.1 · Gesture guide
+# KAASHIFY AirControl 1.2.2 · Gesture guide
 
 **Your hands. Your command.**  
 Designed and developed by KAASHIFY · © 2026 KAASHIFY
@@ -25,7 +25,7 @@ Press **Ctrl+Alt+F10** anywhere on the ordinary Windows desktop or select **Paus
 
 ## Grab, throw and restore windows
 
-In **Desktop** mode, turn on **Window gestures** on **Dashboard** or **Live Tracking**. The setting is saved on this PC. Start the camera, activate commands and show your dominant open hand until the status reads **Gestures armed**. Focus the app you want to control.
+In **Desktop** mode, turn on **Window gestures** on **Dashboard** or **Live Tracking**. The setting is saved on this PC. Start the camera, activate commands and show your dominant open hand until the status reads **Gestures armed**. Focus the app you want to control. Use only your dominant hand to start a grab. Add the second fist after the grab to resize with advanced controls.
 
 | Goal | Dominant hand | What to expect |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Keep the dominant hand visible and relaxed while you use the other hand for shor
 
 | Mode | Default gestures |
 | --- | --- |
-| Desktop | Swipe the other palm left or right for virtual desktops, or up for Task View. Spread two palms apart or together to zoom. Move both up to maximize or sideways to snap. |
+| Desktop | Swipe the other palm left or right for virtual desktops, or up for Task View. Face both open palms toward the camera. Spread them to zoom in, pause briefly, then bring them closer to zoom out. Keep both wrists visible. Move both up to maximize or sideways to snap. |
 | Media | Pinch with the other hand to play or pause. Make an off-hand fist to toggle mute. Swipe the other hand horizontally to change track or vertically to change volume. |
 | Presentation | Pinch with the other hand to start. Swipe left or right to navigate, show a V for the pointer and make an off-hand fist to end. Keep the slideshow focused. |
 

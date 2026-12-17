@@ -4,30 +4,30 @@
 <h1 align="center">KAASHIFY AirControl</h1>
 <p align="center"><strong>Your hands. Your command.</strong><br>Designed and developed by KAASHIFY</p>
 <p align="center">
-  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/KAASHIFY-AirControl-Setup.exe"><strong>Download for Windows 11 x64</strong></a> ·
-  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/KAASHIFY-AirControl-Portable.zip">Portable ZIP</a> ·
-  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/SHA256SUMS.txt">SHA-256 checksums</a>
+  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/KAASHIFY-AirControl-Setup.exe"><strong>Download for Windows 11 x64</strong></a> ·
+  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/KAASHIFY-AirControl-Portable.zip">Portable ZIP</a> ·
+  <a href="https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/SHA256SUMS.txt">SHA-256 checksums</a>
 </p>
 
 Control your Windows desktop with a webcam. Point to move the cursor, pinch to drag a file, or flick a window to your other monitor. Tracking and gesture training run locally. The camera and commands start off.
 
 ![KAASHIFY AirControl dashboard with Desktop mode, camera status and window controls](docs/screenshots/dashboard.png)
 
-## Local development version 1.2.1
+## What’s new in 1.2.2
 
-The download links above still refer to the published 1.1.0 release. In the local build, start on **Practice** for simulated desktop control. See the [updated guide](USER_GUIDE.md) for calibration, advanced window controls and gesture sequences.
+Try a drag in **Practice** without moving anything on your desktop. For two-hand zoom, face both open palms toward the camera, spread them apart, pause, then bring them closer. AirControl now detects smaller spreads and helps prevent accidental window grabs and throws. See the [gesture guide](USER_GUIDE.md) for calibration, advanced window controls and gesture sequences.
 
 ## Get started
 
-1. **Install 1.1.0** using the [Windows installer](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/KAASHIFY-AirControl-Setup.exe). Select the optional desktop shortcut or launch **KAASHIFY AirControl** from Start. For portable use, extract the **whole ZIP** and open `KAASHIFY-AirControl.exe` beside its `_internal` folder.
-2. **Set your dominant hand** in Settings. In Desktop mode, turn on **Window gestures** on the Dashboard. Version 1.2.1 also has this switch in Live Tracking.
+1. **Install 1.2.2** using the [Windows installer](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/KAASHIFY-AirControl-Setup.exe). Select the optional desktop shortcut or launch **KAASHIFY AirControl** from Start. For portable use, extract the **whole ZIP** and open `KAASHIFY-AirControl.exe` beside its `_internal` folder.
+2. **Set your dominant hand** in Settings. In Desktop mode, turn on **Window gestures** on the Dashboard or in Live Tracking.
 3. **Select Start camera**, check your hand in Live Tracking and select **Activate commands**. Hold an open palm in view until you see **Gestures armed**. Focus the window you want to control.
 
 Press **Ctrl+Alt+F10** to pause commands and release held input. If another program owns that shortcut, use the fallback shown in the sidebar. **Stop camera** also closes the camera.
 
 **Upgrading?** Quit AirControl, run the new installer and select **Create a desktop shortcut**. Your profiles and calibration stay in place.
 
-These downloads are unsigned. To verify a file, run `Get-FileHash .\KAASHIFY-AirControl-Setup.exe -Algorithm SHA256` in its folder and compare the result with [SHA256SUMS.txt](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.1.0/SHA256SUMS.txt). Use the ZIP filename for the portable edition.
+These downloads are unsigned. To verify a file, run `Get-FileHash .\KAASHIFY-AirControl-Setup.exe -Algorithm SHA256` in its folder and compare the result with [SHA256SUMS.txt](https://github.com/CarDinN-dev/KAASHIFY-AirControl/releases/download/v1.2.2/SHA256SUMS.txt). Use the ZIP filename for the portable edition.
 
 ## Try the window gestures
 
