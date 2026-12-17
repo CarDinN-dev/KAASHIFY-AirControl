@@ -71,6 +71,43 @@ def test_brief_noise_does_not_click_and_confirmed_pinch_clicks_once():
     assert update(gesture, "Neutral", 1.6) == []
 
 
+@pytest.mark.parametrize("fps,frames", [(15, 2), (30, 3), (60, 6)])
+@pytest.mark.parametrize("finger,button", [("index", "left"), ("middle", "right"),
+                                          ("ring", "middle"), ("pinky", "double")])
+def test_tap_crossing_confirmation_on_release(fps, frames, finger, button):
+    engine = GestureEngine()
+    arm(engine)
+    for i in range(frames):
+        assert not update(engine, "Pinch " + finger, 1.2 + i/fps)
+    assert update(engine, "Point", 1.2 + frames/fps) == [Intent("click", button)]
+
+
+def test_short_pinch_does_not_confirm_across_camera_stall():
+    engine = GestureEngine()
+    arm(engine)
+    for t in (1.2, 1.23, 1.26):
+        assert not update(engine, "Pinch index", t)
+    assert not update(engine, "Point", 1.4)
+
+
+@pytest.mark.parametrize("tip,label", [(8, "index"), (12, "middle"), (16, "ring"), (20, "pinky")])
+def test_tip_contact_with_other_fingers_extended(tip, label):
+    points = list(hand_points("Palm"))
+    x, y, z = points[tip]
+    points[4] = (x+.01, y, z+.05)
+    assert Hand("Right", .99, points).pose() == "Pinch " + label
+
+
+def test_scrolling_includes_movement_during_confirmation():
+    engine = GestureEngine()
+    arm(engine)
+    events = []
+    for i in range(5):
+        events.extend(engine.update(Pose("Peace", center=(.5, .5-.02*i)), None,
+                                    1.2+i/30, DEFAULTS, (.5, .5)))
+    assert events == [Intent("scroll", ("v", 1))]
+
+
 def test_synthetic_minute_of_transient_noise_emits_no_button_actions():
     gesture = GestureEngine()
     arm(gesture)

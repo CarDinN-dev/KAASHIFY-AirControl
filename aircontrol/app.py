@@ -597,7 +597,7 @@ class MainWindow(QMainWindow):
             self.controller.notice = f"{'Hold index pinch' if self.pinch_calibration else 'Sweep your pointing finger'} · {end-now:.1f}s"
             if fresh and lead is not None:
                 if self.pinch_calibration:
-                    points.append(dist(lead.xyz(4), lead.xyz(8))/lead.size)
+                    points.append(lead.pinch_gap())
                 elif lead.pose() == "Point":
                     points.append(lead.points[8][:2])
             return
@@ -785,8 +785,10 @@ class MainWindow(QMainWindow):
             self.confirm_text.setText(f"{request.label} → {request.executable or 'Unknown window'} · {remaining}s left\n"
                                       f"Keep your hand visible. Confirm with mouse or keyboard.\n{summary}")
         self.tray.setToolTip(f"{PRODUCT} · {state}")
-        gesture = lead.pose(self.controller.gesture.primary.pose) if lead else "—"
-        recognized = self.controller.recognized
+        ctrl = getattr(self.page, "simulator", self.controller)
+        gesture = ctrl.gesture.primary.pose if lead and ctrl.state == State.ACTIVE else (
+            lead.pose(pinch=self.settings["pinch_ratio"]) if lead else "—")
+        recognized = ctrl.recognized
         if recognized and monotonic() < recognized[2]:
             gesture = recognized[0] + (f" · {recognized[1]:.0%}" if recognized[1] is not None else "")
         if self.page:
@@ -798,7 +800,8 @@ class MainWindow(QMainWindow):
                 "Pipeline age": f"{snapshot.pipeline_ms:.1f} ms" if snapshot else "—",
                 "Input latency": f"{commands.latency:.0f} ms" if active and commands.latency is not None else "—",
                 "Gesture": gesture, "Handedness confidence": f"{lead.confidence:.0%}" if lead else "—",
-                "Last action": commands.last or "—", "Tracking status": (
+                "Last action": (commands.history[0] if commands.last == "Pointer" and commands.history
+                                else commands.last or "—"), "Tracking status": (
                     "Tracking" if lead else "Searching" if camera_on else "Off"),
                 "Dropped frames": str(snapshot.dropped) if snapshot else "—",
             }
@@ -822,10 +825,10 @@ class MainWindow(QMainWindow):
                 artwork.hands = snapshot.hands if snapshot else ()
                 artwork.update()
                 self.page.history.setText("Recent actions · " + ("  ›  ".join(commands.history) or "None yet"))
+            if hasattr(self.page, "window_controls"):
                 self.page.window_controls.setVisible(self.profile["mode"] == "Desktop")
                 self.page.window_controls.setEnabled(self.profile["enabled"])
             if hasattr(self.page, "guidance"):
-                ctrl = getattr(self.page, "simulator", self.controller)
                 hand = self.settings["dominant"]
                 if not camera_on:
                     guide = f"1  Choose your hand ({hand})   2  Start camera   3  Practice a click"
@@ -834,8 +837,21 @@ class MainWindow(QMainWindow):
                 elif not lead:
                     guide = f"Show your {hand.lower()} hand · Detected " + (", ".join(h.side for h in snapshot.hands) or "no hands")
                 else:
-                    guide = f"{hand} · {gesture} · " + ("Armed" if ctrl.gesture.armed else
-                            "Hold an open palm to arm" if ctrl.state == State.ACTIVE else "Standby · Practice or activate")
+                    hint = "Standby · Practice or activate"
+                    if ctrl.state == State.ACTIVE:
+                        engine = ctrl.gesture
+                        hint = "Armed" if engine.armed else "Hold an open palm to arm"
+                        if (engine.armed and not self.settings["window_gestures"] and gesture == "Fist"
+                                and ctrl is self.controller and self.profile["mode"] == "Desktop"):
+                            hint = "Enable Window gestures to grab"
+                        elif self.profile["mode"] == "Gaming" and not self.settings["gaming_pointer"]:
+                            hint = "Gaming pointer off · Enable in Settings"
+                        elif engine.armed and engine.primary.pose == "Pinch index":
+                            hint = ("Dragging · Open to drop" if engine.dragging else
+                                    "Release to click · Hold to drag" if engine.pinch_started is not None else "Hold briefly")
+                        elif engine.armed and engine.primary.pose == "Peace" and self.profile["mode"] != "Accessibility":
+                            hint = "Move up or down to scroll"
+                    guide = f"{hand} · {gesture} · {hint}"
                 self.page.guidance.setText(guide + (" · " + self.quality if snapshot and self.quality else ""))
                 if self.title == "Practice":
                     scores = ctrl.recognition.scores

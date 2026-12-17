@@ -227,7 +227,9 @@ class Commands:
                 self.due = monotonic() + .025
             else:
                 getattr(self.output, kind)(value)
-            self.record(value if kind in {"click", "hold"} else {"move": "Pointer", "scroll": "Scroll"}[kind], stamp)
+            label = (f"{value.title()} click" if kind == "click"
+                     else {"hold": "Drag", "move": "Pointer", "scroll": "Scroll"}[kind])
+            self.record(label, stamp)
 
 
 @dataclass
@@ -420,7 +422,8 @@ class Controller:
                 effective = {**effective, "bounds": effective_bounds(settings, profile),
                              "confirm_ms": max(140, settings["confirm_ms"])}
             position = pointer_position or self.commands.output.position()
-            intents = self.gesture.update(lead, other, snapshot.timestamp, effective, position, pointer_enabled)
+            paired = any(key.startswith("Hands ") for key in profile["bindings"])
+            intents = self.gesture.update(lead, other, snapshot.timestamp, effective, position, pointer_enabled, paired)
             advanced = effective["window_gestures"] and effective["advanced_windows"]
             if advanced and self.throw and any(i.kind == "release" for i in intents):
                 self.reset_windows()

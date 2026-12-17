@@ -59,6 +59,20 @@ def snapshot(stamp, pose="Point", confidence=.98):
     return SimpleNamespace(timestamp=stamp, hands=(Pose(pose, confidence=confidence),))
 
 
+@pytest.mark.parametrize("mode,action", [("Presentation", "Next slide"), ("Media", "Next track")])
+def test_swipe_with_open_dominant_hand_in_profiles_without_pair_bindings(mode, action):
+    output = Output()
+    controller = Controller(output)
+    controller.state_to(State.ACTIVE)
+    profile = default_profile(mode)
+    for i in range(25):
+        stamp = 1 + i/30
+        other = Pose("Palm", side="Left", center=(.25 + max(0, i-12)*.02, .45))
+        frame = SimpleNamespace(timestamp=stamp, hands=(Pose("Palm"), other))
+        controller.tick(frame, DEFAULTS, profile, stamp)
+    assert output.events.count(("action", action)) == 1
+
+
 @pytest.mark.parametrize("fps", [15, 30, 60])
 @pytest.mark.parametrize("speed", [.04, .28])
 @pytest.mark.parametrize("drag", [False, True])

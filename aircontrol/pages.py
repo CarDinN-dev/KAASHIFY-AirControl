@@ -134,15 +134,7 @@ class Page(QWidget):
         controls.addLayout(row(button("Camera calibration", lambda: self.app.navigate("Camera Calibration")),
                                button("Choose profile", lambda: self.app.navigate("Application Profiles")),
                                button("Open virtual keyboard", self.app.toggle_keyboard)))
-        self.window_controls = QWidget()
-        flick = self.setting_widget("window_gestures", "Window gestures")
-        tip = label("Hold a fist to shrink the window. Throw left or right to maximize on the next display. Flick up to restore.", "Muted", True)
-        controls_row = row(flick, tip, stretch=False)
-        controls_row.setStretch(1, 1)
-        controls_row.setSpacing(20)
-        controls_row.setContentsMargins(0, 4, 0, 0)
-        self.window_controls.setLayout(controls_row)
-        controls.addWidget(self.window_controls)
+        self.window_switch(hero)
         quick = QFormLayout()
         quick.addRow("Dominant hand", self.setting_widget("dominant", choices=("Right", "Left")))
         self.sensitivity = self.setting_widget("acceleration", arguments=(.55, 2.2, .05))
@@ -152,6 +144,21 @@ class Page(QWidget):
         self.note(f"Press {self.app.hotkey_name} to pause commands and release held input." if self.app.hotkey
                   else "Activation requires a global emergency shortcut. Close any app using it and restart AirControl.")
         self.layout.addWidget(label(f"{BYLINE}   ·   {COPYRIGHT}", "Caption", True))
+
+    def window_switch(self, layout):
+        self.window_controls = QWidget()
+        switch = self.setting_widget("window_gestures", "Window gestures")
+        tip = label("", "Muted", True)
+        def explain(enabled):
+            tip.setText("On · Hold a fist to grab, flick sideways to throw or up to restore."
+                        if enabled else "Off · Turn on to grab, throw and restore windows.")
+        switch.toggled.connect(explain)
+        explain(switch.isChecked())
+        controls = row(switch, tip, stretch=False)
+        controls.setStretch(1, 1)
+        controls.setContentsMargins(0, 2, 0, 2)
+        self.window_controls.setLayout(controls)
+        layout.addWidget(self.window_controls)
 
     def practice(self):
         self.note("Practice only · Desktop commands, macros and keyboard output are blocked. Start the camera, then hold an open palm.")
@@ -180,6 +187,7 @@ class Page(QWidget):
     def live_tracking(self):
         self.guidance = label("", "State", True)
         self.layout.addWidget(self.guidance)
+        self.window_switch(self.layout)
         self.tracking_view("Camera preview", 280)
         self.layout.addLayout(row(button("Start / stop camera", self.app.toggle_camera),
                                   self.setting_widget("skeleton", "Show landmark skeleton")))

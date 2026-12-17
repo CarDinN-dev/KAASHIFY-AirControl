@@ -354,6 +354,29 @@ def test_drag_and_dwell_guardrails(window):
     assert window.settings["dwell"] == 350
 
 
+def test_live_feedback_keeps_click_visible_and_shares_dashboard_switch(window):
+    from PySide6.QtWidgets import QCheckBox
+    window.navigate("Live Tracking")
+    switch = window.page.window_controls.findChild(QCheckBox)
+    assert not switch.isChecked()
+    switch.click()
+    assert window.settings["window_gestures"]
+    output = Output()
+    ctrl = window.controller
+    ctrl.commands = Commands(output)
+    ctrl.state_to(State.ACTIVE)
+    profile = default_profile("Desktop")
+    for i in range(30):
+        lead = hand("Pinch index" if 12 <= i < 15 else "Point")
+        replay(ctrl, profile, (lead,), 1+i/30)
+    assert output.events.count(("click", "left")) == 1
+    assert ctrl.commands.last == "Pointer"
+    window.refresh(None, lead)
+    assert window.page.metrics["Last action"].text() == "Left click"
+    window.navigate("Dashboard")
+    assert window.page.window_controls.findChild(QCheckBox).isChecked()
+
+
 def test_long_confirmation_both_themes(window, qt):
     window.controller.commands = Commands(Output())
     p = macro([dict(kind="Shortcut", value="CTRL+F", delay=500)]*16)

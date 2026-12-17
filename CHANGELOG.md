@@ -1,5 +1,11 @@
 # KAASHIFY AirControl · Changelog
 
+## 1.2.1 · local build
+
+- Count short pinches that finish on the confirmation boundary. Detect fingertip contact with other fingers extended.
+- Include the start of a V scroll and let Media and Presentation swipes work with the dominant palm open.
+- Show window gesture availability on Dashboard and Live Tracking. Keep the last click, drag or scroll visible while pointing.
+
 ## 1.2.0 · local build
 
 - Added isolated Practice, live dashboard landmarks, guidance, calibration by profile and camera, and optional advanced window controls.

@@ -1,4 +1,4 @@
-# KAASHIFY AirControl 1.2.0 · Gesture guide
+# KAASHIFY AirControl 1.2.1 · Gesture guide
 
 **Your hands. Your command.**  
 Designed and developed by KAASHIFY · © 2026 KAASHIFY
@@ -25,7 +25,7 @@ Press **Ctrl+Alt+F10** anywhere on the ordinary Windows desktop or select **Paus
 
 ## Grab, throw and restore windows
 
-In **Desktop** mode, turn on **Dashboard → Quick controls → Window gestures**. The setting is saved on this PC. Start the camera, activate commands and show your dominant open hand until the status reads **Gestures armed**. Focus the app you want to control.
+In **Desktop** mode, turn on **Window gestures** on **Dashboard** or **Live Tracking**. The setting is saved on this PC. Start the camera, activate commands and show your dominant open hand until the status reads **Gestures armed**. Focus the app you want to control.
 
 | Goal | Dominant hand | What to expect |
 | --- | --- | --- |
@@ -51,8 +51,8 @@ Enable **Settings → Advanced window controls** and **Dashboard → Window gest
 
 ## Point, click and scroll
 
-- Extend the dominant index finger to move. AirControl smooths pointing and dragging between camera frames. Tracking loss immediately stops motion and releases a drag. Briefly pinch thumb and index finger to left-click. Hold the pinch until a drag starts, move the hand, and open the pinch to drop. Drag from a window edge to resize or across text to select it.
-- Relax your pointing finger, then pinch thumb and middle, ring or pinky fingers for right, middle or double-click. Move an index-and-middle V vertically or horizontally to scroll.
+- Extend the dominant index finger to move. AirControl smooths pointing and dragging between camera frames. Tracking loss immediately stops motion and releases a drag. Touch thumb to index for about 0.2 seconds, then separate them to left-click at the pointer. The default drag starts after 475 ms. Hold the pinch until a drag starts, move the hand, and open the pinch to drop. Drag from a window edge to resize or across text to select it.
+- Touch the thumb to the tip of your middle, ring or pinky finger for a right, middle or double-click. Keep the touching fingertips clear of the palm. Move an index-and-middle V vertically or horizontally to scroll.
 - Hold an open off-hand palm while pointing to reduce pointer gain. **Settings** also has persistent precision mode and separate acceleration and scrolling controls.
 - In **Camera Calibration**, choose a camera, resolution, rate and destination display. Start the four-second sweep and move your index fingertip across a comfortable rectangle. The app fits the pointer range from the recorded motion. Change camera settings with the camera stopped or restart capture after saving.
 
@@ -60,7 +60,7 @@ Calibration waits up to 12 seconds for a tracked pointing hand. After a sweep, r
 
 ## Modes and profiles
 
-Keep the dominant hand visible and relaxed while you use the other hand for shortcuts. Choose a mode in the top bar.
+Keep the dominant hand visible and relaxed while you use the other hand for shortcuts. In Media and Presentation you can keep the dominant palm open when swiping. In Desktop, two open palms are reserved for paired gestures. Choose a mode in the top bar.
 
 | Mode | Default gestures |
 | --- | --- |

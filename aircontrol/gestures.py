@@ -16,6 +16,7 @@ SHORTCUT_GESTURES = (
     "Hands apart", "Hands together", "Hands up", "Hands left", "Hands right",
 )
 PINCHES = {8: "Pinch index", 12: "Pinch middle", 16: "Pinch ring", 20: "Pinch pinky"}
+CLICK_TYPES = {"Pinch middle": "right", "Pinch ring": "middle", "Pinch pinky": "double"}
 FLICK_DISTANCE = .105
 FLICK_GAP = .16
 
@@ -69,6 +70,11 @@ class Hand:
         length = sqrt(sum(x * x for x in u) * sum(x * x for x in v))
         return degrees(atan2(sqrt(max(0, length * length - dot * dot)), dot))
 
+    def pinch_gap(self, tip=8):
+        # Depth is inferred from a single camera. Retain it, but give image-plane contact more weight.
+        x, y, z = (a-b for a, b in zip(self.xyz(4), self.xyz(tip)))
+        return sqrt(x*x + y*y + .36*z*z) / self.size
+
     def pose(self, previous="", pinch=.27):
         size = self.size
         extended = tuple(
@@ -76,28 +82,24 @@ class Hand:
             and dist(self.xyz(0), self.xyz(tip)) > dist(self.xyz(0), self.xyz(pip)) + .13 * size
             for base, pip, dip, tip in FINGERS
         )
-        distances = {i: dist(self.xyz(4), self.xyz(i)) / size for i in PINCHES}
+        distances = {i: self.pinch_gap(i) for i in PINCHES}
         nearest = min(distances, key=distances.get)
-        if not any(extended) and distances[nearest] < .75 and all(
-            dist(self.xyz(0), self.xyz(tip)) < dist(self.xyz(0), self.xyz(base)) + .29 * size
-            for base, _, _, tip in FINGERS
-        ):
+        reach = {tip: (dist(self.xyz(0), self.xyz(tip)) - dist(self.xyz(0), self.xyz(base))) / size
+                 for base, _, _, tip in FINGERS}
+        if not any(extended) and distances[nearest] < .75 and max(reach.values()) < .29:
             return "Fist"
         pose = {
             (True, False, False, False): "Point",
             (True, True, False, False): "Peace",
             (True, True, True, True): "Palm",
         }.get(extended, "Neutral")
-        if pose != "Neutral":
-            # The thumb can rest on a curled finger during a normal pointing pose.
-            if pose == "Point" and distances[8] < (pinch+.12 if previous == "Pinch index" else pinch):
-                return "Pinch index"
-            return pose
-        for index, label in PINCHES.items():
-            if previous == label and distances[index] < (pinch+.12 if index == 8 else .39):
-                return previous
-        if distances[nearest] < (pinch if nearest == 8 else .27):
-            return PINCHES[nearest]
+        # An extended index can coexist with a deliberate middle/ring/pinky pinch.
+        # Exclude fingers tucked under the thumb during ordinary pointing or scrolling.
+        candidates = [i for i in PINCHES if reach[i] > .05 or (pose == "Neutral" and i == nearest)]
+        for i in sorted(candidates, key=lambda i: (PINCHES[i] != previous, distances[i])):
+            limit = pinch if i == 8 else .27
+            if distances[i] < limit + (.12 if previous == PINCHES[i] else 0):
+                return PINCHES[i]
         return pose
 
 
@@ -245,7 +247,7 @@ class GestureEngine:
         trail.append((x, y, now))
         return None
 
-    def _shortcuts(self, lead, other, now, delay):
+    def _shortcuts(self, lead, other, now, delay, paired):
         if other is None:
             self.secondary = PoseTimer()
             self.swipe_origin = self.pair_origin = None
@@ -255,14 +257,14 @@ class GestureEngine:
         self.secondary.set(pose, now)
         if changed or self.swipe_origin is None:
             self.swipe_origin = (*other.center, now)
-        if pose == "Palm" and self.primary.pose == "Palm":
+        if paired and pose == "Palm" and self.primary.pose == "Palm":
             a, b = lead.center, other.center
             current = (dist(a, b), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, now)
             if self.pair_origin is None or now - self.pair_origin[3] > 1.0:
                 self.pair_origin = current
             gap, x, y = (a - b for a, b in zip(current[:3], self.pair_origin[:3]))
             gesture = ""
-            if abs(gap) > .16:
+            if abs(gap) > .13:
                 gesture = "Hands apart" if gap > 0 else "Hands together"
             elif abs(x) > .16:
                 gesture = "Hands right" if x > 0 else "Hands left"
@@ -289,7 +291,7 @@ class GestureEngine:
             return [Intent("shortcut", labels[pose])]
         return []
 
-    def update(self, lead, other, now, settings, position, pointer=True):
+    def update(self, lead, other, now, settings, position, pointer=True, paired=True):
         if lead is None:
             self.reset()
             return [Intent("release")]
@@ -297,10 +299,17 @@ class GestureEngine:
             self.reset()
             self.last_stamp = now
             return [Intent("release")]
+        interval = now - self.last_stamp
         self.last_stamp = now
         delay = settings["confirm_ms"] / 1000
         previous = self.primary.pose
         pose = lead.pose(previous, settings["pinch_ratio"]) if isinstance(lead, Hand) else lead.pose(previous)
+        # A short tap may cross the confirmation threshold on its release frame.
+        # Count at most one normal frame interval and never accept a single-frame spike.
+        tap = (pointer and previous.startswith("Pinch") and not self.primary.fired
+               and self.primary.since >= self.flick_until
+               and 0 < interval <= .085 and self.primary.ready(now, delay)
+               and now - self.primary.since < settings["drag_ms"] / 1000)
         self.primary.set(pose, now)
         ready = self.primary.ready(now, delay)
         if not self.armed and self.palm_trail:
@@ -318,12 +327,15 @@ class GestureEngine:
             return []
 
         output = []
+        opened = pose in {"Point", "Palm", "Neutral", "Peace"}
         if previous == "Pinch index" and pose != previous:
             if self.dragging:
                 output.append(Intent("release"))
-            elif self.pinch_started is not None and pose in {"Point", "Palm", "Neutral"}:
+            elif (self.pinch_started is not None or tap) and opened:
                 output.append(Intent("click", "left"))
             self.dragging, self.pinch_started = False, None
+        elif tap and opened and previous in CLICK_TYPES:
+            output.append(Intent("click", CLICK_TYPES[previous]))
 
         # A momentary neutral reading should not restart pointing confirmation.
         continuing = self.last_point is not None and now - self.last_point <= .15
@@ -352,22 +364,28 @@ class GestureEngine:
                     output.append(Intent("hold", "left"))
                     self.dragging = True
                 output.append(self._move(lead.points[8][:2], now, settings, position, settings["precision"]))
-        click_types = {"Pinch middle": "right", "Pinch ring": "middle", "Pinch pinky": "double"}
-        if pointer and pose in click_types and ready and not self.primary.fired:
+        if pointer and pose in CLICK_TYPES and ready and not self.primary.fired:
             self.primary.fired = True
-            output.append(Intent("click", click_types[pose]))
-        if pointer and pose == "Peace" and ready:
+            output.append(Intent("click", CLICK_TYPES[pose]))
+        if pointer and pose == "Peace":
             x, y = lead.center
-            ox, oy = self.scroll_origin or (x, y)
+            if isinstance(lead, Hand):
+                # Include the two fingertips so a wrist movement also scrolls.
+                x, y = ((2*c + a + b)/4 for c, a, b in zip(lead.center, lead.points[8], lead.points[12]))
+            if self.scroll_origin is None:
+                self.scroll_origin = (x, y)
+            ox, oy = self.scroll_origin
             tick = .045 / settings["scroll_speed"]
             dx, dy = x - ox, y - oy
-            if max(abs(dx), abs(dy)) >= tick:
+            if ready and max(abs(dx), abs(dy)) >= tick:
                 axis = "h" if abs(dx) > abs(dy) else "v"
                 units = int((dx if axis == "h" else -dy) / tick)
                 output.append(Intent("scroll", (axis, max(-5, min(5, units)))))
                 self.scroll_origin = (x, y)
-            elif self.scroll_origin is None:
-                self.scroll_origin = (x, y)
-        if not self.dragging and self.pinch_started is None and pose != "Fist":
-            output.extend(self._shortcuts(lead, other, now, delay))
+        if pose.startswith("Pinch") or pose == "Fist" or any(i.kind in {"click", "release"} for i in output):
+            self.swipe_origin = self.pair_origin = None
+            if other is None or other.pose() != self.secondary.pose:
+                self.secondary = PoseTimer()
+        else:
+            output.extend(self._shortcuts(lead, other, now, delay, paired))
         return output
